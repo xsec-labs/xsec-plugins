@@ -726,6 +726,83 @@ def verify_first_party_root_layout_transition(root: Path, before: str, after: st
     return {"kind": "first-party-root-layout", "sources": sources}
 
 
+def verify_first_party_root_package_addition(root: Path, before: str, after: str) -> dict[str, object]:
+    """Authenticate adding exactly one root-layout first-party package.
+
+    The one-time migration above moved the original packages to repository
+    roots. A first-party plugin registered after it starts at the root, so its
+    Registry row, the layout marker, its source Gitlink and its subproject
+    entry are the only Marketplace paths that change.
+    """
+
+    require_candidate_revisions(root, before, after)
+    # The package id also enters the validators' hard-coded sets, so reviewed
+    # code and tests travel in the same PR. Only the Marketplace release
+    # surface is bound here, exactly as the freshness gate looks at it.
+    surface = {
+        path
+        for path in changed_paths(root, before, after)
+        if path == ".gitmodules" or path.startswith((".agents/plugins/", ".xsec-factory/", "plugins/"))
+    }
+    before_marker = json_blob(root, before, ROOT_PACKAGE_LAYOUT_MARKER, "baseline Factory root package layout marker")
+    after_marker = json_blob(root, after, ROOT_PACKAGE_LAYOUT_MARKER, "candidate Factory root package layout marker")
+    before_ids = before_marker.get("pluginIds")
+    if (
+        before_marker.get("schemaVersion") != 1
+        or set(before_marker) != {"schemaVersion", "pluginIds"}
+        or not isinstance(before_ids, list)
+        or before_ids != sorted(set(before_ids))
+        or after_marker != {"schemaVersion": 1, "pluginIds": sorted(FIRST_PARTY_ROOT_PACKAGE_IDS)}
+    ):
+        fail("Factory root package layout marker is invalid")
+    added = sorted(set(after_marker["pluginIds"]) - set(before_ids))
+    if len(added) != 1 or not set(before_ids) <= set(after_marker["pluginIds"]):
+        fail("first-party root-package addition must add exactly one package")
+    plugin_id = added[0]
+    before_registry = json_blob(root, before, REGISTRY_PATH, "baseline Factory registry")
+    after_registry = json_blob(root, after, REGISTRY_PATH, "candidate Factory registry")
+    before_entries = before_registry.get("plugins")
+    after_entries = after_registry.get("plugins")
+    if not isinstance(before_entries, list) or not isinstance(after_entries, list):
+        fail("Factory registry has no plugin list")
+    added_entries = [entry for entry in after_entries if isinstance(entry, dict) and entry.get("pluginId") == plugin_id]
+    remaining = [entry for entry in after_entries if entry not in added_entries]
+    if (
+        any(isinstance(entry, dict) and entry.get("pluginId") == plugin_id for entry in before_entries)
+        or len(added_entries) != 1
+        or remaining != before_entries
+        or {key: value for key, value in after_registry.items() if key != "plugins"}
+        != {key: value for key, value in before_registry.items() if key != "plugins"}
+    ):
+        fail("first-party root-package addition changed the Registry beyond one new row")
+    source = active_registered_source(root, after, plugin_id=plugin_id)
+    if source is None or source["trust_tier"] != "first-party" or source["path"] != ".":
+        fail("first-party root-package addition has an invalid registered source")
+    if gitlink_revision(root, before, plugin_id) is not None or not first_publication_at(root, before, plugin_id):
+        fail("first-party root-package addition is not a first registration")
+    # The Factory validator requires every active first-party plugin to have a
+    # Gitlink and a subproject entry, so the registration carries both.
+    expected_surface = {REGISTRY_PATH, ROOT_PACKAGE_LAYOUT_MARKER, ".gitmodules", f"plugins/{plugin_id}"}
+    if surface != expected_surface:
+        fail(
+            "first-party root-package addition changed an unauthorized path set: "
+            + ", ".join(sorted(surface.symmetric_difference(expected_surface)))
+        )
+    if gitlink_revision(root, after, plugin_id) is None:
+        fail("first-party root-package addition lacks its source Gitlink")
+    expected_block = (
+        f'[submodule "plugins/{plugin_id}"]\n'
+        f"\tpath = plugins/{plugin_id}\n"
+        f"\turl = https://github.com/{source['repository']}.git\n"
+        "\tbranch = beta"
+    )
+    before_modules = git_text(root, ["show", f"{before}:.gitmodules"])
+    after_modules = git_text(root, ["show", f"{after}:.gitmodules"])
+    if after_modules != f"{before_modules}\n{expected_block}":
+        fail("first-party root-package addition must append exactly its own subproject entry")
+    return {"kind": "first-party-root-package-addition", "plugin_id": plugin_id, "promotions": [], "sources": []}
+
+
 def first_party_source_paths(plugin_id: str) -> frozenset[str]:
     legacy_path = f"plugins/{plugin_id}"
     if plugin_id in FIRST_PARTY_ROOT_PACKAGE_IDS:
@@ -1515,6 +1592,8 @@ def classify_merged_change(
     has_release = any(RELEASE_PATH_PATTERN.fullmatch(path) for path in paths)
     if not has_release:
         if ROOT_PACKAGE_LAYOUT_MARKER in paths:
+            if git_succeeds(root, ["cat-file", "-e", f"{before}:{ROOT_PACKAGE_LAYOUT_MARKER}"]):
+                return verify_first_party_root_package_addition(root, before, after)
             return verify_first_party_root_layout_transition(root, before, after)
         if REGISTRY_PATH in paths or MARKETPLACE_INDEX in paths:
             return verify_default_set_transition(root, before, after)

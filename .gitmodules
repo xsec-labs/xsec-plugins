@@ -46,3 +46,7 @@
 	path = plugins/com.xsec.workspace.traffic
 	url = https://github.com/xsec-labs/xsec-plugin-traffic.git
 	branch = beta
+[submodule "plugins/com.xsec.code-audit"]
+	path = plugins/com.xsec.code-audit
+	url = https://github.com/xsec-labs/xsec-plugin-code-audit.git
+	branch = beta

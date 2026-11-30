@@ -1223,5 +1223,114 @@ class MergedMarketplacePublicationTests(unittest.TestCase):
             self.assertEqual(verifier.classify_merged_change(root, before, after), result)
 
 
+    def make_root_package_addition(self, root: Path, *, extra: str | None = None) -> tuple[str, str]:
+        new_id = "com.xsec.code-audit"
+        registry = root_layout_registry(".")
+        existing = [entry for entry in registry["plugins"] if entry["pluginId"] != new_id]
+        added = next(entry for entry in registry["plugins"] if entry["pluginId"] == new_id)
+        added["source"]["refs"] = {"beta": "refs/heads/main", "stable": "refs/heads/main"}
+        old_ids = sorted(verifier.FIRST_PARTY_ROOT_PACKAGE_IDS - {new_id})
+        write_json(root / verifier.REGISTRY_PATH, {"schemaVersion": 2, "plugins": existing})
+        write_json(root / verifier.ROOT_PACKAGE_LAYOUT_MARKER, {"schemaVersion": 1, "pluginIds": old_ids})
+        (root / ".gitmodules").write_text(
+            "".join(
+                f'[submodule "plugins/{entry["pluginId"]}"]\n\tpath = plugins/{entry["pluginId"]}\n'
+                f'\turl = https://github.com/{entry["source"]["repository"]}.git\n\tbranch = beta\n'
+                for entry in existing
+            ),
+            encoding="utf-8",
+        )
+        git(root, "init", "--quiet", "--initial-branch=main")
+        git(root, "config", "user.name", "Verifier Test")
+        git(root, "config", "user.email", "verifier@example.invalid")
+        git(root, "add", "--all", "--", ".", ":(exclude)plugins")
+        for index, entry in enumerate(existing, start=101):
+            git(root, "update-index", "--add", "--cacheinfo", f"160000,{index:040x},plugins/{entry['pluginId']}")
+        git(root, "commit", "--quiet", "-m", "root layout without the new package")
+        before = git(root, "rev-parse", "HEAD")
+        write_json(root / verifier.REGISTRY_PATH, {"schemaVersion": 2, "plugins": [*existing, added]})
+        write_json(
+            root / verifier.ROOT_PACKAGE_LAYOUT_MARKER,
+            {"schemaVersion": 1, "pluginIds": sorted(verifier.FIRST_PARTY_ROOT_PACKAGE_IDS)},
+        )
+        modules = (root / ".gitmodules").read_text(encoding="utf-8").rstrip("\n")
+        (root / ".gitmodules").write_text(
+            f'{modules}\n[submodule "plugins/{new_id}"]\n\tpath = plugins/{new_id}\n'
+            f"\turl = https://github.com/{added['source']['repository']}.git\n\tbranch = beta\n",
+            encoding="utf-8",
+        )
+        git(root, "add", "--all", "--", ".", ":(exclude)plugins")
+        git(root, "update-index", "--add", "--cacheinfo", f"160000,{201:040x},plugins/{new_id}")
+        (root / "scripts").mkdir(exist_ok=True)
+        (root / "scripts/reviewed-code.py").write_text("# reviewed code travels with the addition\n", encoding="utf-8")
+        if extra is not None:
+            (root / extra).parent.mkdir(parents=True, exist_ok=True)
+            (root / extra).write_text("{}\n", encoding="utf-8")
+        git(root, "add", "--all", "--", ".", ":(exclude)plugins")
+        git(root, "commit", "--quiet", "-m", "register one root package")
+        return before, git(root, "rev-parse", "HEAD")
+
+    def test_root_package_addition_accepts_one_new_registry_row_and_marker_entry(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="xsec-root-package-addition-") as directory:
+            root = Path(directory)
+            before, after = self.make_root_package_addition(root)
+
+            result = verifier.classify_merged_change(root, before, after)
+
+            self.assertEqual(
+                result,
+                {"kind": "first-party-root-package-addition", "plugin_id": "com.xsec.code-audit", "promotions": [], "sources": []},
+            )
+
+    def test_root_package_addition_rejects_another_release_surface_path(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="xsec-root-package-addition-extra-") as directory:
+            root = Path(directory)
+            before, after = self.make_root_package_addition(root, extra=".xsec-factory/official-publications/other.json")
+
+            with self.assertRaisesRegex(verifier.PromotionVerificationError, "unauthorized path set"):
+                verifier.classify_merged_change(root, before, after)
+
+    def test_root_package_addition_requires_its_own_subproject_entry(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="xsec-root-package-addition-modules-") as directory:
+            root = Path(directory)
+            before, after = self.make_root_package_addition(root)
+            modules = (root / ".gitmodules").read_text(encoding="utf-8")
+            (root / ".gitmodules").write_text(modules.replace("branch = beta\n", "branch = main\n"), encoding="utf-8")
+            git(root, "add", "--all", "--", ".", ":(exclude)plugins")
+            git(root, "commit", "--quiet", "-m", "wrong subproject branch")
+            after = git(root, "rev-parse", "HEAD")
+
+            with self.assertRaisesRegex(verifier.PromotionVerificationError, "exactly its own subproject entry"):
+                verifier.classify_merged_change(root, before, after)
+
+    def test_root_package_addition_rejects_a_changed_existing_registry_row(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="xsec-root-package-addition-row-") as directory:
+            root = Path(directory)
+            before, after = self.make_root_package_addition(root)
+            registry = json.loads(git(root, "show", f"{after}:{verifier.REGISTRY_PATH}"))
+            registry["plugins"][0]["policy"]["installation"] = "AVAILABLE"
+            write_json(root / verifier.REGISTRY_PATH, registry)
+            git(root, "add", "--all", "--", ".", ":(exclude)plugins")
+            git(root, "commit", "--quiet", "-m", "also touch an existing row")
+            after = git(root, "rev-parse", "HEAD")
+
+            with self.assertRaisesRegex(verifier.PromotionVerificationError, "beyond one new row"):
+                verifier.classify_merged_change(root, before, after)
+
+    def test_root_package_addition_rejects_a_non_root_source_path(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="xsec-root-package-addition-path-") as directory:
+            root = Path(directory)
+            before, after = self.make_root_package_addition(root)
+            registry = json.loads(git(root, "show", f"{after}:{verifier.REGISTRY_PATH}"))
+            registry["plugins"][-1]["source"]["path"] = "plugins/com.xsec.code-audit"
+            write_json(root / verifier.REGISTRY_PATH, registry)
+            git(root, "add", "--all", "--", ".", ":(exclude)plugins")
+            git(root, "commit", "--quiet", "-m", "legacy source path")
+            after = git(root, "rev-parse", "HEAD")
+
+            with self.assertRaisesRegex(verifier.PromotionVerificationError, "invalid registered source"):
+                verifier.classify_merged_change(root, before, after)
+
+
 if __name__ == "__main__":
     unittest.main()
