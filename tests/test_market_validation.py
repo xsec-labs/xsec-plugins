@@ -502,9 +502,11 @@ class MarketplaceValidationTests(unittest.TestCase):
 
         expected_defaults = set(validate_market.active_default_official_plugin_ids(ROOT))
         registry = json.loads((ROOT / marketplace_contract.REGISTRY_RELATIVE_PATH).read_text())
+        # A plugin registered ahead of its first publication (code-audit) has no retained snapshot to build from.
         expected_entries = {
             entry["pluginId"] for entry in registry["plugins"]
             if entry["status"] == "active"
+            and (entry["pluginId"] != "com.xsec.code-audit" or (ROOT / ".xsec-factory" / "snapshots" / entry["pluginId"]).is_dir())
         }
         with tempfile.TemporaryDirectory(prefix="xsec-market-active-default-set-") as directory:
             output = Path(directory) / "marketplace"
