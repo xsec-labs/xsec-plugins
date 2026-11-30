@@ -91,12 +91,11 @@ class NativeSidecarSourceContractTests(unittest.TestCase):
 
     @requires_publication
     def test_registered_sources_follow_their_declared_sidecar_contract(self) -> None:
-        registered = {entry["pluginId"] for entry in json.loads((ROOT / ".xsec-factory" / "official-registry.json").read_text(encoding="utf-8"))["plugins"]}
         for plugin_id, expected_recipe in native_sidecars.RECIPES.items():
-            if plugin_id == native_sidecars.CODE_AUDIT_RECIPE.plugin_id and plugin_id not in registered:
-                # Only code-audit may have its recipe ahead of its Registry entry (no snapshot until first publication).
-                continue
             source = ROOT / ".xsec-factory" / "snapshots" / plugin_id
+            if plugin_id == native_sidecars.CODE_AUDIT_RECIPE.plugin_id and not source.is_dir():
+                # Only code-audit may be registered ahead of its first publication (no snapshot until then).
+                continue
             self.assertTrue(source.is_dir(), f"registered plugin {plugin_id} has no retained snapshot")
             recipe = native_sidecars.recipe_for_source(plugin_id, source)
             declared_native = native_sidecars.source_declares_native_sidecar_contract(source, plugin_id)
