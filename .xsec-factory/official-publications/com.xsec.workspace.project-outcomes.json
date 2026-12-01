@@ -31,6 +31,21 @@
         "url": "artifacts/com.xsec.workspace.project-outcomes-2.1.0-sha256-e67158db8c2ac769-any-any.xsec-plugin"
       },
       "publisher": "xsec-marketplace-bot"
+    },
+    {
+      "channel": "beta",
+      "releaseId": "sha256-ee8a992b5c189035dd7b0c49748973cb12e76ce05e2eeb071a91d4a0f77a0cc9",
+      "source": {
+        "repository": "xsec-labs/xsec-plugin-project-outcomes",
+        "path": ".",
+        "ref": "refs/heads/main",
+        "sha": "66210aabc26c9b86154b18d19c209198791599bb"
+      },
+      "artifact": {
+        "sha256": "a3f25aa4bb78ec00a130ff66b24abbc94875f7ff69fb6a962c6d6f2d23afa4df",
+        "url": "artifacts/com.xsec.workspace.project-outcomes-2.2.1-sha256-a3f25aa4bb78ec00-any-any.xsec-plugin"
+      },
+      "publisher": "github-actions[bot]"
     }
   ]
 }
