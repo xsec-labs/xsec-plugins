@@ -1,0 +1,5 @@
+dist/
+bin/
+*.test
+.DS_Store
+node_modules/

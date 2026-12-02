@@ -1,0 +1,39 @@
+name: ci
+on:
+  push:
+    branches: [main, beta]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  vendored-skill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/sync-upstream-skill.sh check
+      # The golden corpus is recorded from the upstream Node validators; re-record and require no change.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: golden corpus is reproducible
+        run: |
+          cp -r testdata/golden /tmp/golden-before
+          node scripts/gen-golden.cjs skills/security-audit
+          for f in findings ledger; do
+            cmp <(zcat /tmp/golden-before/$f.json.gz) <(zcat testdata/golden/$f.json.gz)
+          done
+  panel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify
+      - name: generated frontend matches its source
+        run: git diff --exit-code -- com.xsec.desktop/frontend/index.js

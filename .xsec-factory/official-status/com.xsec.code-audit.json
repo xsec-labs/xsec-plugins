@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "pluginId": "com.xsec.code-audit",
+  "trustTier": "first-party",
+  "source": {
+    "repository": "xsec-labs/xsec-plugin-code-audit",
+    "path": ".",
+    "refs": {
+      "beta": "refs/heads/main",
+      "stable": "refs/heads/main"
+    },
+    "betaSha": "377927a2cc29a0bd2d4371a6191821f4ff66347a",
+    "stableSha": null,
+    "mainGateSha": "377927a2cc29a0bd2d4371a6191821f4ff66347a"
+  },
+  "release": {
+    "betaReleaseId": "sha256-9c7816412c0b4ed20140d3d6716c343e22060be3cfeb8b9c11cd7dbbb24cce43",
+    "stableReleaseId": null
+  },
+  "publication": {
+    "state": "waiting_for_smoke",
+    "deliveryId": "46818111393.1",
+    "factoryRunUrl": "https://github.com/xsec-labs/xsec-plugins/actions/runs/46818111393",
+    "smokeRunUrl": null,
+    "marketplaceRevision": null
+  }
+}
