@@ -31,6 +31,21 @@
         "url": "artifacts/com.xsec.workspace.conversation-tree-2.1.0-sha256-288cfd4af84e2b2e-any-any.xsec-plugin"
       },
       "publisher": "xsec-marketplace-bot"
+    },
+    {
+      "channel": "beta",
+      "releaseId": "sha256-a8d306978ba0a56be240380425207dbb8c977e22d8d06bd7f877ba363bda7b5b",
+      "source": {
+        "repository": "xsec-labs/xsec-plugin-conversation-tree",
+        "path": ".",
+        "ref": "refs/heads/main",
+        "sha": "d1b11440f7c8b689b814c9cdc6fc6351e12c1e50"
+      },
+      "artifact": {
+        "sha256": "6d76a0cd2c311911221ae559838866d7cfc46f90d88b5c6e5456ccc542bbfd9c",
+        "url": "artifacts/com.xsec.workspace.conversation-tree-2.1.1-sha256-6d76a0cd2c311911-any-any.xsec-plugin"
+      },
+      "publisher": "github-actions[bot]"
     }
   ]
 }

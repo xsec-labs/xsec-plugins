@@ -6,21 +6,21 @@
     "repository": "xsec-labs/xsec-plugin-conversation-tree",
     "path": ".",
     "refs": {
-      "beta": "refs/heads/beta",
+      "beta": "refs/heads/main",
       "stable": "refs/heads/main"
     },
-    "betaSha": "5f69419b2c917c1e2ed82e368b9644f5cfeec929",
+    "betaSha": "d1b11440f7c8b689b814c9cdc6fc6351e12c1e50",
     "stableSha": null,
-    "mainGateSha": "f050700462111f06e1f2c2cd6b55c0b66df33c4c"
+    "mainGateSha": "d1b11440f7c8b689b814c9cdc6fc6351e12c1e50"
   },
   "release": {
-    "betaReleaseId": "sha256-a37c323c988ac7be5dc9cbcc2eb7b922f4cfe1c2aba809f8be421bb2d8ab2d0e",
+    "betaReleaseId": "sha256-a8d306978ba0a56be240380425207dbb8c977e22d8d06bd7f877ba363bda7b5b",
     "stableReleaseId": null
   },
   "publication": {
     "state": "waiting_for_smoke",
-    "deliveryId": "batch-45353171091.1",
-    "factoryRunUrl": "https://github.com/xsec-labs/xsec-plugins/actions/runs/45353171091",
+    "deliveryId": "47027497047.1",
+    "factoryRunUrl": "https://github.com/xsec-labs/xsec-plugins/actions/runs/47027497047",
     "smokeRunUrl": null,
     "marketplaceRevision": null
   }
