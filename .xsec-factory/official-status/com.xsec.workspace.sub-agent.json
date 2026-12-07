@@ -6,21 +6,21 @@
     "repository": "xsec-labs/xsec-plugin-sub-agent",
     "path": ".",
     "refs": {
-      "beta": "refs/heads/beta",
+      "beta": "refs/heads/main",
       "stable": "refs/heads/main"
     },
-    "betaSha": "2eb8f9b3c883b945488c51510e686ea018aeeeb6",
+    "betaSha": "281c269cba4e04d0133827d20a6860106cad8fbd",
     "stableSha": null,
-    "mainGateSha": "18a7b2e3d128bf0d7ff1ccb4e70ed4c682f67a46"
+    "mainGateSha": "281c269cba4e04d0133827d20a6860106cad8fbd"
   },
   "release": {
-    "betaReleaseId": "sha256-48b3be52d26bb88d6a5f30bb0401585a8d18bf57249550040d5a817e5448b3f1",
+    "betaReleaseId": "sha256-35accffeacd97f9bef23e2a5e4e8d59541298ea8dde7f141a5341a80328006c5",
     "stableReleaseId": null
   },
   "publication": {
     "state": "waiting_for_smoke",
-    "deliveryId": "batch-45353171091.1",
-    "factoryRunUrl": "https://github.com/xsec-labs/xsec-plugins/actions/runs/45353171091",
+    "deliveryId": "47813308235.1",
+    "factoryRunUrl": "https://github.com/xsec-labs/xsec-plugins/actions/runs/47813308235",
     "smokeRunUrl": null,
     "marketplaceRevision": null
   }

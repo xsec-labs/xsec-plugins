@@ -31,6 +31,21 @@
         "url": "artifacts/com.xsec.workspace.sub-agent-2.1.0-sha256-00e8e7ecb15a4b9e-any-any.xsec-plugin"
       },
       "publisher": "xsec-marketplace-bot"
+    },
+    {
+      "channel": "beta",
+      "releaseId": "sha256-35accffeacd97f9bef23e2a5e4e8d59541298ea8dde7f141a5341a80328006c5",
+      "source": {
+        "repository": "xsec-labs/xsec-plugin-sub-agent",
+        "path": ".",
+        "ref": "refs/heads/main",
+        "sha": "281c269cba4e04d0133827d20a6860106cad8fbd"
+      },
+      "artifact": {
+        "sha256": "3ca905038607aec3a323e755cdc01674b045e0722fb270b5837f7f2df9bcd2d7",
+        "url": "artifacts/com.xsec.workspace.sub-agent-2.1.1-sha256-3ca905038607aec3-any-any.xsec-plugin"
+      },
+      "publisher": "github-actions[bot]"
     }
   ]
 }
