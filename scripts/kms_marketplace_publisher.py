@@ -452,10 +452,8 @@ def marketplace_documents(root: Path) -> list[MarketplaceDocument]:
             )
         )
     documents.extend(official_publication_provenance_documents(root))
-    # Adoption proofs are intentionally absent here.  The one pending,
-    # unsigned assertion is selectable only by --first-party-adoption-plugin-id
-    # in the protected activation workflow; ordinary beta/stable publishers
-    # must neither sign it nor fail because it is correctly unsigned.
+    # Adoption proofs are intentionally absent here: the pending, unsigned
+    # assertion must neither be signed nor fail validation.
     documents.extend(official_status_documents(root))
     return [documents[0], *sorted(documents[1:], key=lambda document: document.subject)]
 
@@ -496,31 +494,6 @@ def documents_for_active_signature_verification(
     if len(matching) != 1 or matching[0] != pending:
         fail("pending official Factory status is not an active Marketplace document")
     return [document for document in documents if document != pending]
-
-
-def retained_release_document(root: Path, plugin_id: str) -> MarketplaceDocument:
-    """Resolve exactly one retained immutable release document for refresh.
-
-    Sidecar repair is deliberately narrower than normal publication: it can
-    only re-sign the existing ``releases.json`` for a plugin that the current
-    Marketplace already discovers.  In particular, callers cannot use this
-    helper to sign the mutable marketplace index, arbitrary repository paths,
-    or Factory provenance documents.
-    """
-
-    if (
-        not isinstance(plugin_id, str)
-        or not OFFICIAL_PLUGIN_ID_PATTERN.fullmatch(plugin_id)
-        or ".." in plugin_id
-        or "--" in plugin_id
-        or plugin_id.split(".", 1)[0].casefold() in WINDOWS_RESERVED_DEVICE_NAMES
-    ):
-        fail("retained release refresh plugin ID is unsafe")
-    subject = (SNAPSHOT_ROOT_RELATIVE_PATH / plugin_id / ".xsec-market" / "releases.json").as_posix()
-    matching = [document for document in marketplace_documents(root) if document.subject == subject]
-    if len(matching) != 1 or matching[0].purpose != "xsec.plugin-marketplace.release":
-        fail("retained release refresh must name a current Marketplace release document")
-    return matching[0]
 
 
 def validate_sidecar(
@@ -1016,11 +989,6 @@ def main() -> None:
         help="sign or validate every ordinary Marketplace document, never an official status",
     )
     parser.add_argument(
-        "--verify-retained-release-signature",
-        action="store_true",
-        help="cryptographically verify one retained releases.json KMS sidecar against the pinned issuer JWKS",
-    )
-    parser.add_argument(
         "--verify-active-marketplace-signatures",
         action="store_true",
         help="cryptographically verify every active Marketplace document and return the shared immutable-document revision",
@@ -1035,50 +1003,22 @@ def main() -> None:
         help="with --verify-active-marketplace-signatures, omit exactly one pending official status proof",
     )
     parser.add_argument(
-        "--retained-release-plugin-id",
-        help="refresh or validate only one current Marketplace immutable releases.json sidecar",
-    )
-    parser.add_argument(
         "--official-status-plugin-id",
         help="sign or validate only one canonical official Factory status document",
     )
-    parser.add_argument(
-        "--first-party-adoption-plugin-id",
-        help="sign or validate only one staged first-party adoption document",
-    )
     args = parser.parse_args()
-    if args.verify_retained_release_signature and args.retained_release_plugin_id is None:
-        parser.error("--verify-retained-release-signature requires --retained-release-plugin-id")
-    if args.verify_retained_release_signature and args.validate_only:
-        parser.error("--verify-retained-release-signature cannot be combined with --validate-only")
     if args.verify_active_marketplace_signatures and args.verify_active_marketplace_records:
         parser.error("--verify-active-marketplace-signatures and --verify-active-marketplace-records are mutually exclusive")
     verify_active = args.verify_active_marketplace_signatures or args.verify_active_marketplace_records
     if verify_active and (
         args.validate_only
-        or args.retained_release_plugin_id is not None
         or args.official_status_plugin_id is not None
-        or args.first_party_adoption_plugin_id is not None
     ):
-        parser.error("active Marketplace verification cannot be combined with retained-release, status-only, or validate-only options")
+        parser.error("active Marketplace verification cannot be combined with status-only or validate-only options")
     if args.allow_unsigned_official_status_plugin_id is not None and not verify_active:
         parser.error("--allow-unsigned-official-status-plugin-id requires an active Marketplace verification option")
-    if args.exclude_official_status and (
-        args.retained_release_plugin_id is not None
-        or args.official_status_plugin_id is not None
-        or args.first_party_adoption_plugin_id is not None
-    ):
+    if args.exclude_official_status and args.official_status_plugin_id is not None:
         parser.error("--exclude-official-status cannot be combined with a single-document selector")
-    selectors = sum(
-        value is not None
-        for value in (
-            args.retained_release_plugin_id,
-            args.official_status_plugin_id,
-            args.first_party_adoption_plugin_id,
-        )
-    )
-    if selectors > 1:
-        parser.error("the Marketplace single-document selectors are mutually exclusive")
     root = args.root.resolve()
     try:
         if verify_active:
@@ -1086,24 +1026,12 @@ def main() -> None:
                 root,
                 allow_unsigned_official_status_plugin_id=args.allow_unsigned_official_status_plugin_id,
             )
-        elif args.retained_release_plugin_id is not None:
-            documents = [retained_release_document(root, args.retained_release_plugin_id)]
         elif args.official_status_plugin_id is not None:
             documents = [official_status_document(root, args.official_status_plugin_id)]
-        elif args.first_party_adoption_plugin_id is not None:
-            documents = [official_adoption_provenance_document(root, args.first_party_adoption_plugin_id)]
         else:
             documents = marketplace_documents(root)
             if args.exclude_official_status:
                 documents = without_official_status_documents(documents)
-        if args.verify_retained_release_signature:
-            document = documents[0]
-            sidecar = sidecar_path_for(document)
-            if is_link(sidecar) or not sidecar.is_file():
-                fail(f"KMS sidecar is unavailable: {sidecar}")
-            verify_historical_sidecar_signature(sidecar.read_bytes(), document)
-            print("cryptographically verified 1 retained KMS marketplace sidecar")
-            return
         if args.verify_active_marketplace_records:
             # Since 2026-11-22 the Factory gates do not consult KMS sidecars.
             # This mode proves only that every active immutable document is

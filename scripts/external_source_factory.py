@@ -841,25 +841,6 @@ def prepare_reconcile_source(
     }
 
 
-def prepare_adoption(root: Path, plugin_id: str, beta_sha: str, stable_sha: str) -> dict[str, str]:
-    """Resolve a pending first-party migration without accepting caller metadata."""
-
-    registration = registration_for(root, plugin_id, active=False)
-    if registration.trust_tier != "first-party" or registration.status != "pending-adoption":
-        fail("only a pending first-party registration can be adopted")
-    owner, repository = registration.repository.split("/", 1)
-    return {
-        "plugin_id": registration.plugin_id,
-        "source_repository": registration.repository,
-        "source_owner": owner,
-        "source_repo": repository,
-        "beta_ref": registration.beta_ref,
-        "stable_ref": registration.stable_ref,
-        "beta_sha": safe_sha(beta_sha, "first-party adoption beta SHA"),
-        "stable_sha": safe_sha(stable_sha, "first-party adoption stable SHA"),
-    }
-
-
 def prepare_reconcile_smoke(
     *,
     delivery_key: str,
@@ -4036,13 +4017,6 @@ def main() -> None:
     stable_parser.add_argument("--source-sha", required=True)
     stable_parser.add_argument("--release-id", required=True)
     stable_parser.add_argument("--publisher", required=True)
-    adoption_parser = commands.add_parser("adopt-first-party")
-    adoption_parser.add_argument("--plugin-id", required=True)
-    adoption_parser.add_argument("--beta-sha", required=True)
-    adoption_parser.add_argument("--stable-sha", required=True)
-    adoption_parser.add_argument("--factory-revision", required=True)
-    activate_parser = commands.add_parser("activate-first-party")
-    activate_parser.add_argument("--plugin-id", required=True)
     status_parser = commands.add_parser("record-status")
     status_parser.add_argument("--plugin-id", required=True)
     status_parser.add_argument("--beta-sha")
@@ -4083,23 +4057,6 @@ def main() -> None:
     source_reconcile_parser.add_argument("--source-repository", required=True)
     source_reconcile_parser.add_argument("--source-ref", required=True)
     source_reconcile_parser.add_argument("--source-sha", required=True)
-    adoption_prepare_parser = commands.add_parser("prepare-adoption")
-    adoption_prepare_parser.add_argument("--plugin-id", required=True)
-    adoption_prepare_parser.add_argument("--beta-sha", required=True)
-    adoption_prepare_parser.add_argument("--stable-sha", required=True)
-    staged_adoption_parser = commands.add_parser("prepare-staged-adoption")
-    staged_adoption_parser.add_argument("--plugin-id", required=True)
-    staged_adoption_parser.add_argument(
-        "--baseline-root",
-        required=True,
-        type=Path,
-        help="trusted Factory checkout from immediately before the staged proof was added",
-    )
-    staged_adoption_parser.add_argument(
-        "--factory-revision",
-        required=True,
-        help="exact trusted Factory baseline Git revision used to build the assertion",
-    )
     smoke_reconcile_parser = commands.add_parser("prepare-reconcile-smoke")
     smoke_reconcile_parser.add_argument("--delivery-key", required=True)
     smoke_reconcile_parser.add_argument("--marketplace-revision", required=True)
@@ -4161,16 +4118,6 @@ def main() -> None:
             )
         elif args.command == "record-stable":
             result = record_stable(root, args.plugin_id, args.source_sha, args.release_id, args.publisher)
-        elif args.command == "adopt-first-party":
-            result = create_adoption(
-                root,
-                args.plugin_id,
-                beta_sha=args.beta_sha,
-                stable_sha=args.stable_sha,
-                factory_revision=args.factory_revision,
-            )
-        elif args.command == "activate-first-party":
-            result = activate_first_party(root, args.plugin_id)
         elif args.command == "record-status":
             result = record_status(
                 root,
@@ -4211,15 +4158,6 @@ def main() -> None:
                 source_repository=args.source_repository,
                 source_ref=args.source_ref,
                 source_sha=args.source_sha,
-            )
-        elif args.command == "prepare-adoption":
-            result = prepare_adoption(root, args.plugin_id, args.beta_sha, args.stable_sha)
-        elif args.command == "prepare-staged-adoption":
-            result = prepare_staged_adoption(
-                root,
-                args.plugin_id,
-                baseline_root=args.baseline_root,
-                factory_revision=args.factory_revision,
             )
         elif args.command == "prepare-reconcile-smoke":
             result = prepare_reconcile_smoke(
