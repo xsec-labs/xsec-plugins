@@ -1,12 +1,10 @@
-import { createRoot, type Root } from "react-dom/client";
+import { render } from "preact";
 import { AssetDiscoveryApp } from "./app";
 import { createAssetDiscoveryApi } from "./host";
 import { SettingsPage } from "./settings";
 import type { PluginHost } from "./types";
 import { styles } from "./styles";
 import { PluginTheme } from "./theme";
-import tokenStyles from "@xsec/design-tokens/styles.css";
-import componentStyles from "@xsec/ui-react/styles.css";
 
 function page(host: PluginHost) {
   const api = createAssetDiscoveryApi(host);
@@ -19,17 +17,29 @@ function pageKind(host: PluginHost): string {
 }
 
 export function activate(host: PluginHost) {
-  let root: Root | undefined;
+  let element: HTMLElement | undefined;
   let revision = 0;
   console.debug("asset-discovery.frontend.activate", { page: pageKind(host) });
-  const render = () => root?.render(<><style>{tokenStyles + componentStyles + styles}</style><PluginTheme host={host}><div key={revision}>{page(host)}</div></PluginTheme></>);
+  const renderPage = () => {
+    if (!element) return;
+    render(<><style>{styles}</style><PluginTheme host={host}><div key={revision}>{page(host)}</div></PluginTheme></>, element);
+  };
   return {
-    mount(element: HTMLElement) {
-      root = createRoot(element);
+    mount(target: HTMLElement) {
+      if (element) render(null, element);
+      element = target;
       console.info("asset-discovery.frontend.mount", { page: pageKind(host) });
-      render();
+      renderPage();
     },
-    update() { revision += 1; console.debug("asset-discovery.frontend.update", { page: pageKind(host), revision }); render(); },
-    dispose() { console.debug("asset-discovery.frontend.dispose", { page: pageKind(host) }); root?.unmount(); },
+    update() {
+      revision += 1;
+      console.debug("asset-discovery.frontend.update", { page: pageKind(host), revision });
+      renderPage();
+    },
+    dispose() {
+      console.debug("asset-discovery.frontend.dispose", { page: pageKind(host) });
+      if (element) render(null, element);
+      element = undefined;
+    },
   };
 }

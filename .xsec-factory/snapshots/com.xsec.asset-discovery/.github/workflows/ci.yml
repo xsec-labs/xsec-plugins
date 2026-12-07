@@ -32,7 +32,7 @@ jobs:
 
   source-preflight:
     needs: manifest
-    uses: xsec-labs/xsec-plugins/.github/workflows/first-party-source-preflight.yml@693b80c265ad23d5c537f5611caab79b85dc575b # main
+    uses: xsec-labs/xsec-plugins/.github/workflows/first-party-source-preflight.yml@e950dffdfb3d6cf1eeb2799855dc882b70cf77ac # main
     with:
       plugin_id: com.xsec.asset-discovery
 
