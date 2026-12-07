@@ -300,7 +300,7 @@ class ExternalSourceFactoryTests(unittest.TestCase):
             repository = factory.FIRST_PARTY_APPROVED_SOURCES[plugin_id]
             path = f"plugins/{plugin_id}"
             (root / ".gitmodules").write_text(
-                f'[submodule "{path}"]\n\tpath = {path}\n\turl = https://github.com/{repository}.git\n\tbranch = beta\n',
+                f'[submodule "{path}"]\n\tpath = {path}\n\turl = https://github.com/{repository}.git\n\tbranch = main\n',
                 encoding="utf-8",
             )
             git(root, "init", "--quiet", "--initial-branch=main")
@@ -330,14 +330,14 @@ class ExternalSourceFactoryTests(unittest.TestCase):
             git(root, "update-index", "--force-remove", "tooling/unreviewed-submodule")
 
             (root / ".gitmodules").write_text(
-                f'[submodule "{path}"]\n\tpath = {path}\n\turl = https://github.com/{repository}.git\n\tbranch = main\n',
+                f'[submodule "{path}"]\n\tpath = {path}\n\turl = https://github.com/{repository}.git\n\tbranch = beta\n',
                 encoding="utf-8",
             )
             with self.assertRaisesRegex(factory.ExternalSourceFactoryError, "source is invalid"):
                 factory.validate_first_party_subprojects(root, (registration,))
 
             (root / ".gitmodules").write_text(
-                f'[submodule "{path}"]\n\tpath = {path}\n\turl = https://github.com/{repository}.git\n\tbranch = beta\n\tupdate = none\n',
+                f'[submodule "{path}"]\n\tpath = {path}\n\turl = https://github.com/{repository}.git\n\tbranch = main\n\tupdate = none\n',
                 encoding="utf-8",
             )
             with self.assertRaisesRegex(factory.ExternalSourceFactoryError, "unsupported field"):

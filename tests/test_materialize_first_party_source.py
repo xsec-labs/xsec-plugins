@@ -122,8 +122,8 @@ class FirstPartySourceMaterializerTests(unittest.TestCase):
     def make_factory(self, root: Path, *, traversal: bool = False) -> tuple[dict[str, object], dict[str, object]]:
         plugin = snapshot_dir(root, PLUGIN_ID)
         artifacts = plugin / ".xsec-market" / "artifacts"
-        stable = self.archive(artifacts / "stable.xsec-plugin", "1.0.0")
-        beta = self.archive(artifacts / "beta.xsec-plugin", "1.1.0", traversal=traversal)
+        stable = self.archive(artifacts / "stable.xsec-plugin", "1.0.0", traversal=traversal)
+        beta = self.archive(artifacts / "beta.xsec-plugin", "1.1.0")
         write_json(
             plugin / ".xsec-market" / "releases.json",
             {
@@ -173,7 +173,7 @@ class FirstPartySourceMaterializerTests(unittest.TestCase):
         git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
         return stable, beta
 
-    def test_materializes_exact_stable_and_beta_source_branches_with_filtered_history(self) -> None:
+    def test_materializes_only_the_stable_main_branch_with_filtered_history(self) -> None:
         with tempfile.TemporaryDirectory(prefix="xsec-materializer-") as directory:
             factory = Path(directory) / "factory"
             factory.mkdir()
@@ -198,12 +198,10 @@ class FirstPartySourceMaterializerTests(unittest.TestCase):
             result = materializer.materialize_repository(factory, PLUGIN_ID, output)
 
             stable_manifest = json.loads(git(output, "show", "main:plugin.json"))
-            beta_manifest = json.loads(git(output, "show", "beta:plugin.json"))
             self.assertEqual(stable_manifest["version"], "1.0.0")
-            self.assertEqual(beta_manifest["version"], "1.1.0")
             self.assertEqual(git(output, "show", "main:README.md").splitlines()[0], f"# {PLUGIN_ID}")
-            self.assertIn("plugin.json", git(output, "ls-tree", "-r", "--name-only", "beta"))
-            self.assertNotIn(f"plugins/{PLUGIN_ID}/plugin.json", git(output, "ls-tree", "-r", "--name-only", "beta"))
+            self.assertIn("Develop reviewed, tested changes on `main`", git(output, "show", "main:README.md"))
+            self.assertEqual(git(output, "for-each-ref", "--format=%(refname)", "refs/heads").split(), ["refs/heads/main"])
             history = git(output, "log", "--format=%s", "--all")
             self.assertIn("feat: retain plugin source history", history)
             self.assertIn("test: preserve pre-migration plugin history", history)
@@ -215,6 +213,7 @@ class FirstPartySourceMaterializerTests(unittest.TestCase):
             self.assertEqual(result["pendingAdoptionRegistry"]["status"], "pending-adoption")
             self.assertEqual(result["pendingAdoptionRegistry"]["source"]["repository"], "xsec-labs/xsec-plugin-sub-agent")
             self.assertRegex(result["sourceCommits"]["stable"], r"^[a-f0-9]{40}$")
+            self.assertEqual(set(result["sourceCommits"]), {"stable"})
 
     @requires_publication
     def test_native_release_materializes_a_verified_binary_free_source_projection(self) -> None:
