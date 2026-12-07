@@ -1588,14 +1588,12 @@ def main() -> int:
         help="only while authenticating one pending reconcile candidate status",
     )
     parser.add_argument("--verify-default-set-transition-candidate", action="store_true")
-    parser.add_argument("--verify-first-party-root-layout-transition", action="store_true")
     args = parser.parse_args()
     modes = sum(
         (
             args.classify,
             args.channel is not None,
             args.verify_default_set_transition_candidate,
-            args.verify_first_party_root_layout_transition,
         )
     )
     if modes != 1:
@@ -1613,8 +1611,6 @@ def main() -> int:
             )
         elif args.channel is not None:
             result = verify_merged_publication(root, args.before, args.after, args.channel)
-        elif args.verify_first_party_root_layout_transition:
-            result = verify_first_party_root_layout_transition(root, args.before, args.after)
         else:
             result = verify_default_set_transition(root, args.before, args.after)
         print(json.dumps(result, separators=(",", ":"), sort_keys=True))
