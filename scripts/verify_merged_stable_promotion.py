@@ -195,125 +195,6 @@ def exact_changed_paths(root: Path, before: str, after: str, expected: set[str],
         fail(f"{label} changed an unauthorized path set: {', '.join(unexpected) or '<duplicate paths>'}")
 
 
-def verify_first_party_adoption_candidate(root: Path, before: str, after: str) -> dict[str, object]:
-    """Authenticate one of the two non-release first-party adoption PRs.
-
-    Cloud KMS cannot attest bytes that only exist in the workflow checkout. A
-    protected staging PR therefore adds the immutable unsigned assertion first;
-    a later KMS-generated activation PR adds only its sidecar and flips the
-    validated Registry row. Both diffs are deliberately narrow so neither can
-    carry arbitrary Factory or workflow changes through the finalizer.
-    """
-
-    require_candidate_revisions(root, before, after)
-    paths = changed_paths(root, before, after)
-    adoption_paths = [path for path in paths if ADOPTION_PATH_PATTERN.fullmatch(path)]
-    proof_paths = [path for path in paths if ADOPTION_PROOF_PATTERN.fullmatch(path)]
-
-    if len(adoption_paths) == 1 and not proof_paths:
-        adoption_path = adoption_paths[0]
-        match = ADOPTION_PATH_PATTERN.fullmatch(adoption_path)
-        if match is None:  # Defensive: the filtered list above guarantees this.
-            fail("first-party adoption staging candidate has an invalid adoption document path")
-        plugin_id = match.group(1)
-        exact_changed_paths(root, before, after, {adoption_path}, "first-party adoption staging candidate")
-        if git_succeeds(root, ["cat-file", "-e", f"{before}:{adoption_path}"]) or not git_succeeds(
-            root, ["cat-file", "-e", f"{after}:{adoption_path}"]
-        ):
-            fail("first-party adoption staging candidate must add exactly one adoption document")
-        proof_path = f".xsec-factory/official-adoption-proofs/{plugin_id}.json"
-        if git_succeeds(root, ["cat-file", "-e", f"{before}:{proof_path}"]) or git_succeeds(
-            root, ["cat-file", "-e", f"{after}:{proof_path}"]
-        ):
-            fail("first-party adoption staging candidate must not contain a KMS sidecar")
-        before_registry = git_bytes(root, ["show", f"{before}:{REGISTRY_PATH}"])
-        after_registry = git_bytes(root, ["show", f"{after}:{REGISTRY_PATH}"])
-        if before_registry != after_registry:
-            fail("first-party adoption staging candidate may not modify the Registry")
-        registry = json_blob(root, after, REGISTRY_PATH, "candidate official Factory registry")
-        entries = registry.get("plugins")
-        matching = [entry for entry in entries if isinstance(entry, dict) and entry.get("pluginId") == plugin_id] if isinstance(entries, list) else []
-        if len(matching) != 1 or matching[0].get("status") != "pending-adoption":
-            fail("first-party adoption staging candidate must retain one pending Registry entry")
-        return {"kind": "adoption-stage", "plugin_id": plugin_id, "adoption_path": adoption_path}
-
-    if not adoption_paths and len(proof_paths) == 1:
-        proof_path = proof_paths[0]
-        match = ADOPTION_PROOF_PATTERN.fullmatch(proof_path)
-        if match is None:  # Defensive: the filtered list above guarantees this.
-            fail("first-party adoption activation candidate has an invalid KMS proof path")
-        plugin_id = match.group(1)
-        adoption_path = f".xsec-factory/official-adoptions/{plugin_id}.json"
-        exact_changed_paths(root, before, after, {REGISTRY_PATH, proof_path}, "first-party adoption activation candidate")
-        if not git_succeeds(root, ["cat-file", "-e", f"{before}:{adoption_path}"]) or not git_succeeds(
-            root, ["cat-file", "-e", f"{after}:{adoption_path}"]
-        ) or git_bytes(root, ["show", f"{before}:{adoption_path}"]) != git_bytes(root, ["show", f"{after}:{adoption_path}"]):
-            fail("first-party adoption activation candidate must retain its validated adoption document byte-for-byte")
-        if git_succeeds(root, ["cat-file", "-e", f"{before}:{proof_path}"]) or not git_succeeds(
-            root, ["cat-file", "-e", f"{after}:{proof_path}"]
-        ):
-            fail("first-party adoption activation candidate must add one matching KMS proof")
-        before_registry = json_blob(root, before, REGISTRY_PATH, "baseline official Factory registry")
-        after_registry = json_blob(root, after, REGISTRY_PATH, "candidate official Factory registry")
-        before_plugins = before_registry.get("plugins")
-        after_plugins = after_registry.get("plugins")
-        if not isinstance(before_plugins, list) or not isinstance(after_plugins, list) or len(before_plugins) != len(after_plugins):
-            fail("first-party adoption activation candidate must preserve the Registry plugin list")
-        if {key: value for key, value in before_registry.items() if key != "plugins"} != {
-            key: value for key, value in after_registry.items() if key != "plugins"
-        }:
-            fail("first-party adoption activation candidate may not modify Registry metadata")
-        seen = 0
-        for before_entry, after_entry in zip(before_plugins, after_plugins, strict=True):
-            if not isinstance(before_entry, dict) or not isinstance(after_entry, dict):
-                fail("first-party adoption activation candidate Registry entries must be objects")
-            if before_entry.get("pluginId") != after_entry.get("pluginId"):
-                fail("first-party adoption activation candidate may not reorder or replace Registry entries")
-            if before_entry.get("pluginId") == plugin_id:
-                seen += 1
-                if before_entry.get("status") != "pending-adoption" or after_entry.get("status") != "active":
-                    fail("first-party adoption activation candidate must change its one Registry entry from pending-adoption to active")
-                if {key: value for key, value in before_entry.items() if key != "status"} != {
-                    key: value for key, value in after_entry.items() if key != "status"
-                }:
-                    fail("first-party adoption activation candidate may only change its Registry status")
-            elif before_entry != after_entry:
-                fail("first-party adoption activation candidate may not modify another Registry entry")
-        if seen != 1:
-            fail("first-party adoption activation candidate must activate exactly one pending Registry entry")
-        return {"kind": "adoption-activation", "plugin_id": plugin_id, "adoption_path": adoption_path}
-
-    fail("first-party adoption candidate must be exactly one staging or one activation transition")
-
-
-def verify_retained_sidecar_refresh_candidate(root: Path, before: str, after: str) -> dict[str, object]:
-    """Require a repair candidate to modify one retained release JWS sidecar.
-
-    This is intentionally separate from normal ``maintenance`` classification:
-    a Factory-managed repair is eligible for a final exact-head gate only when
-    it cannot carry any Marketplace, source, artifact, Registry, or workflow
-    change alongside its newly issued detached JWS.
-    """
-
-    require_candidate_revisions(root, before, after)
-    paths = changed_paths(root, before, after)
-    if len(paths) != 1 or RELEASE_SIDECAR_PATTERN.fullmatch(paths[0]) is None:
-        fail("retained sidecar refresh candidate must change exactly one releases.json KMS sidecar")
-    # RELEASE_SIDECAR_PATTERN intentionally has no capture group because it is
-    # also used as a boolean allowlist elsewhere. The validated path has the
-    # fixed Factory snapshot form, so extracting this component is
-    # unambiguous after the full-match check above.
-    plugin_id = paths[0].split("/", 3)[2]
-    release_path = f"{SNAPSHOT_ROOT}/{plugin_id}/.xsec-market/releases.json"
-    if not git_succeeds(root, ["cat-file", "-e", f"{before}:{release_path}"]) or not git_succeeds(
-        root, ["cat-file", "-e", f"{after}:{release_path}"]
-    ):
-        fail("retained sidecar refresh candidate must retain its immutable release index")
-    if git_bytes(root, ["show", f"{before}:{release_path}"]) != git_bytes(root, ["show", f"{after}:{release_path}"]):
-        fail("retained sidecar refresh candidate may not modify its immutable release index")
-    return {"kind": "retained-sidecar-refresh", "plugin_id": plugin_id, "sidecar_path": paths[0]}
-
-
 def allowed_paths(
     channel: str,
     paths: list[str],
@@ -1597,14 +1478,6 @@ def classify_merged_change(
             return verify_first_party_root_layout_transition(root, before, after)
         if REGISTRY_PATH in paths or MARKETPLACE_INDEX in paths:
             return verify_default_set_transition(root, before, after)
-        # First-party adoption is a two-PR transition: protected main first
-        # records an unsigned immutable assertion, then a production KMS
-        # workflow adds its sidecar and activates the Registry. Neither step
-        # is a Desktop smoke publication, but both must be recognized here so
-        # the post-merge dispatcher exits cleanly instead of treating a
-        # review-gated migration as a malformed release transition.
-        if any(ADOPTION_PATH_PATTERN.fullmatch(path) or ADOPTION_PROOF_PATTERN.fullmatch(path) for path in paths):
-            return verify_first_party_adoption_candidate(root, before, after)
         # A review-gated retained-sidecar repair must not recurse into a new
         # release, and it does not represent a Desktop smoke publication.
         if MARKETPLACE_SIDECAR in paths and all(is_publish_kms_sidecar(path) for path in paths):
@@ -1714,8 +1587,6 @@ def main() -> int:
         "--allow-unsigned-official-status-plugin-id",
         help="only while authenticating one pending reconcile candidate status",
     )
-    parser.add_argument("--verify-first-party-adoption-candidate", action="store_true")
-    parser.add_argument("--verify-retained-sidecar-refresh-candidate", action="store_true")
     parser.add_argument("--verify-default-set-transition-candidate", action="store_true")
     parser.add_argument("--verify-first-party-root-layout-transition", action="store_true")
     args = parser.parse_args()
@@ -1723,8 +1594,6 @@ def main() -> int:
         (
             args.classify,
             args.channel is not None,
-            args.verify_first_party_adoption_candidate,
-            args.verify_retained_sidecar_refresh_candidate,
             args.verify_default_set_transition_candidate,
             args.verify_first_party_root_layout_transition,
         )
@@ -1744,10 +1613,6 @@ def main() -> int:
             )
         elif args.channel is not None:
             result = verify_merged_publication(root, args.before, args.after, args.channel)
-        elif args.verify_first_party_adoption_candidate:
-            result = verify_first_party_adoption_candidate(root, args.before, args.after)
-        elif args.verify_retained_sidecar_refresh_candidate:
-            result = verify_retained_sidecar_refresh_candidate(root, args.before, args.after)
         elif args.verify_first_party_root_layout_transition:
             result = verify_first_party_root_layout_transition(root, args.before, args.after)
         else:
