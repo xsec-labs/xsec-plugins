@@ -168,6 +168,120 @@ def write_publication_proof(root: Path, plugin_id: str, *, source_revision: str 
     )
 
 
+
+def adoption_document(
+    root: Path,
+    registration: factory.Registration,
+    *,
+    beta_sha: str,
+    stable_sha: str,
+    factory_revision: str,
+) -> dict[str, object]:
+    """Build the first-party adoption proof the fixture needs."""
+
+    if registration.trust_tier != "first-party":
+        factory.fail("only a first-party registration can create an adoption proof")
+    release = factory.release_path(root, registration.plugin_id)
+    try:
+        document = factory.load_release_document(release, registration.plugin_id)
+    except ValueError as error:
+        raise factory.ExternalSourceFactoryError(str(error)) from error
+    releases = document.get("releases")
+    if not isinstance(releases, list) or not releases:
+        factory.fail("first-party adoption requires immutable release history")
+    release_ids: list[str] = []
+    for index, record in enumerate(releases):
+        if not isinstance(record, dict):
+            factory.fail(f"first-party adoption release {index} is invalid")
+        identifier = record.get("releaseId")
+        if not isinstance(identifier, str) or not factory.RELEASE_ID_PATTERN.fullmatch(identifier):
+            factory.fail(f"first-party adoption release {index} has an invalid releaseId")
+        release_ids.append(identifier)
+    if len(release_ids) != len(set(release_ids)):
+        factory.fail("first-party adoption release history contains duplicate release IDs")
+    beta, stable = factory.release_channels(document)
+    return {
+        "schemaVersion": 1,
+        "pluginId": registration.plugin_id,
+        "trustTier": "first-party",
+        "source": {
+            "repository": registration.repository,
+            "path": registration.source_path.as_posix(),
+            "refs": {"beta": registration.beta_ref, "stable": registration.stable_ref},
+            "betaSha": factory.safe_sha(beta_sha, "first-party adoption beta SHA"),
+            "stableSha": factory.safe_sha(stable_sha, "first-party adoption stable SHA"),
+        },
+        "legacy": {
+            "factoryRevision": factory.safe_sha(factory_revision, "first-party adoption Factory revision"),
+            "releaseDocumentSha256": factory.sha256(release),
+            "releaseDocumentB64": base64.b64encode(release.read_bytes()).decode("ascii"),
+            "releaseIds": release_ids,
+            "releaseRecords": releases,
+        },
+        "channels": {
+            "beta": {"releaseId": beta},
+            "stable": None if stable is None else {"releaseId": stable},
+        },
+    }
+
+
+def create_adoption(
+    root: Path,
+    plugin_id: str,
+    *,
+    beta_sha: str,
+    stable_sha: str,
+    factory_revision: str,
+) -> dict[str, str]:
+    registration = factory.registration_for(root, plugin_id, active=False)
+    if registration.status != "pending-adoption":
+        factory.fail("first-party adoption can be created only from a pending-adoption registration")
+    document = adoption_document(
+        root,
+        registration,
+        beta_sha=beta_sha,
+        stable_sha=stable_sha,
+        factory_revision=factory_revision,
+    )
+    path = factory.adoption_path(root, registration.plugin_id)
+    if path.exists():
+        existing = factory.read_json(path, f"first-party adoption proof for {registration.plugin_id}")
+        if existing != document:
+            factory.fail("first-party adoption proof is immutable; create a new source publication instead")
+    else:
+        factory.stable_write(root, path, document, f"first-party adoption proof for {registration.plugin_id}")
+    return {"plugin_id": registration.plugin_id, "trust_tier": registration.trust_tier, "adoption": "created"}
+
+
+def activate_first_party(root: Path, plugin_id: str) -> dict[str, str]:
+    """Move one KMS-staged first-party registration to its active state."""
+
+    registration = factory.registration_for(root, plugin_id, active=False)
+    if registration.trust_tier != "first-party" or registration.status != "pending-adoption":
+        factory.fail("only a pending first-party registration can be activated")
+    proof = factory.adoption_path(root, registration.plugin_id)
+    if factory.is_link(proof) or not proof.is_file():
+        factory.fail("first-party adoption proof must be staged before activation")
+    # The unsigned staging record is intentionally harmless while the
+    # Registry remains pending. Never let activation make it trusted until the
+    # protected KMS workflow has signed those exact bytes.
+    factory.validate_adoption(root, registration, require_kms_proof=True)
+    registry_path = root / factory.REGISTRY_RELATIVE_PATH
+    registry = factory.read_json(registry_path, "official Factory registry")
+    plugins = registry.get("plugins")
+    if not isinstance(plugins, list):
+        factory.fail("official Factory registry plugins must be a list")
+    changed = False
+    for entry in plugins:
+        if isinstance(entry, dict) and entry.get("pluginId") == registration.plugin_id:
+            entry["status"] = "active"
+            changed = True
+    if not changed:
+        factory.fail("pending first-party registration disappeared before activation")
+    factory.stable_write(root, registry_path, registry, "official Factory registry")
+    return {"plugin_id": registration.plugin_id, "status": "active"}
+
+
 class ExternalSourceFactoryTests(unittest.TestCase):
     maxDiff = None
 
@@ -353,7 +467,7 @@ class ExternalSourceFactoryTests(unittest.TestCase):
             },
         )
         write_historical_release_sidecar(root, plugin_id)
-        factory.create_adoption(
+        create_adoption(
             root,
             plugin_id,
             beta_sha=BETA_SHA,
@@ -362,7 +476,7 @@ class ExternalSourceFactoryTests(unittest.TestCase):
         )
         document = publisher.official_adoption_provenance_document(root, plugin_id)
         write_historical_sidecar(document, publisher.sidecar_path_for(document))
-        factory.activate_first_party(root, plugin_id)
+        activate_first_party(root, plugin_id)
         _, beta = factory.current_beta_record(root, plugin_id)
         return str(beta["releaseId"])
 
@@ -382,102 +496,6 @@ class ExternalSourceFactoryTests(unittest.TestCase):
             write_publication_proof(root, PLUGIN_ID)
         _, record = factory.current_beta_record(root, PLUGIN_ID)
         return str(record["releaseId"])
-
-    def test_staged_first_party_adoption_requires_exact_heads_and_cannot_activate_unsigned(self) -> None:
-        """The protected staging phase is useful evidence, never trust by itself."""
-
-        with tempfile.TemporaryDirectory(prefix="xsec-staged-first-party-adoption-") as directory:
-            root = Path(directory)
-            plugin_id = "com.xsec.workspace.sub-agent"
-            self.make_first_party_adoption(root)
-
-            registry_path = root / ".xsec-factory" / "official-registry.json"
-            registry = json.loads(registry_path.read_text(encoding="utf-8"))
-            registry["plugins"][0]["status"] = "pending-adoption"
-            write_json(registry_path, registry)
-            (root / factory.ADOPTION_PROOFS_RELATIVE_PATH / f"{plugin_id}.json").unlink()
-
-            baseline = Path(f"{directory}-trusted-pre-staging-baseline")
-            self.addCleanup(shutil.rmtree, baseline, ignore_errors=True)
-            shutil.copytree(root, baseline)
-            (baseline / factory.ADOPTIONS_RELATIVE_PATH / f"{plugin_id}.json").unlink()
-
-            staged = factory.prepare_staged_adoption(
-                root,
-                plugin_id,
-                baseline_root=baseline,
-                factory_revision="c" * 40,
-            )
-            self.assertEqual(staged["adoption"], "staged")
-            self.assertEqual(staged["beta_sha"], BETA_SHA)
-            self.assertEqual(staged["stable_sha"], STABLE_SHA)
-            with self.assertRaisesRegex(factory.ExternalSourceFactoryError, "KMS adoption proof is unavailable"):
-                factory.activate_first_party(root, plugin_id)
-
-            proof_path = root / factory.ADOPTIONS_RELATIVE_PATH / f"{plugin_id}.json"
-            forged = json.loads(proof_path.read_text(encoding="utf-8"))
-            forged["legacy"]["factoryRevision"] = "d" * 40
-            factory.stable_write(root, proof_path, forged, "forged first-party adoption proof")
-            with self.assertRaisesRegex(factory.ExternalSourceFactoryError, "does not exactly match"):
-                factory.prepare_staged_adoption(
-                    root,
-                    plugin_id,
-                    baseline_root=baseline,
-                    factory_revision="c" * 40,
-                )
-
-    def test_staged_first_party_adoption_requires_the_exact_pre_staging_revision(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="xsec-staged-first-party-adoption-revision-") as directory:
-            root = Path(directory)
-            plugin_id = "com.xsec.workspace.sub-agent"
-            self.make_first_party_adoption(root)
-
-            registry_path = root / ".xsec-factory" / "official-registry.json"
-            registry = json.loads(registry_path.read_text(encoding="utf-8"))
-            registry["plugins"][0]["status"] = "pending-adoption"
-            write_json(registry_path, registry)
-            (root / factory.ADOPTION_PROOFS_RELATIVE_PATH / f"{plugin_id}.json").unlink()
-            baseline = Path(f"{directory}-trusted-pre-staging-baseline")
-            self.addCleanup(shutil.rmtree, baseline, ignore_errors=True)
-            shutil.copytree(root, baseline)
-            (baseline / factory.ADOPTIONS_RELATIVE_PATH / f"{plugin_id}.json").unlink()
-
-            with self.assertRaisesRegex(factory.ExternalSourceFactoryError, "does not exactly match"):
-                factory.prepare_staged_adoption(
-                    root,
-                    plugin_id,
-                    baseline_root=baseline,
-                    factory_revision="d" * 40,
-                )
-
-    def test_staged_adoption_remains_canonical_after_later_factory_main_work(self) -> None:
-        """A reviewed proof retains its own baseline through a later rebase."""
-
-        with tempfile.TemporaryDirectory(prefix="xsec-staged-first-party-adoption-rebased-") as directory:
-            root = Path(directory)
-            plugin_id = "com.xsec.workspace.sub-agent"
-            self.make_first_party_adoption(root)
-
-            registry_path = root / ".xsec-factory" / "official-registry.json"
-            registry = json.loads(registry_path.read_text(encoding="utf-8"))
-            registry["plugins"][0]["status"] = "pending-adoption"
-            write_json(registry_path, registry)
-            (root / factory.ADOPTION_PROOFS_RELATIVE_PATH / f"{plugin_id}.json").unlink()
-            baseline = Path(f"{directory}-original-staging-baseline")
-            self.addCleanup(shutil.rmtree, baseline, ignore_errors=True)
-            shutil.copytree(root, baseline)
-            (baseline / factory.ADOPTIONS_RELATIVE_PATH / f"{plugin_id}.json").unlink()
-
-            # Model unrelated protected-main work landing while the unsigned
-            # staging PR is updated for its final protected merge.
-            (root / "protected-main-advanced.txt").write_text("unrelated main work\n", encoding="utf-8")
-            staged = factory.prepare_staged_adoption(
-                root,
-                plugin_id,
-                baseline_root=baseline,
-                factory_revision="c" * 40,
-            )
-            self.assertEqual(staged["adoption"], "staged")
 
     def test_registry_rejects_unsafe_external_repository_and_path(self) -> None:
         with tempfile.TemporaryDirectory(prefix="xsec-external-registry-") as directory:

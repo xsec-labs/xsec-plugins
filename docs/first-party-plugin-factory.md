@@ -77,8 +77,8 @@ macOS x86_64 上验证，最多等待三小时。只有 Smoke 运行并失败才
 插件不需要 adoption 证明，其每个 release 都必须由 Factory publication evidence 覆盖，与
 external 插件相同；它们的信任来自评审过的 Registry PR 加 Factory evidence。停用
 （`disabled`）后仍按 evidence 规则校验，因此可以下架。已有 adoption 证明的插件不能在后续
-去掉它；`pending-adoption` 的行只能经 KMS adoption 流程变为 active，不能靠自写的 evidence
-变成这种无历史插件。
+去掉它；`pending-adoption` 的行不能靠自写的 evidence 变成这种无历史插件。KMS adoption
+激活流程已退役，不再有把它变为 active 的入口。
 
 前端里非 host 接收者的 `x.request(() => ...)` 是帧调度，不算 RPC；按名字传回调
 （`frame.request(exec)`）无法和 host 别名区分，只对
