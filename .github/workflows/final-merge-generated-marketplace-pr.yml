@@ -103,97 +103,15 @@ jobs:
           HEAD_REF: ${{ steps.pr.outputs.head_ref }}
         run: |
           set -euo pipefail
-          if [ -e "$CANDIDATE/.xsec-factory/layout-migration.json" ]; then
-            # The trusted main verifier treats the candidate only as data and
-            # proves it is the exact signed-history-to-snapshot transition.
-            migration="$(python scripts/verify_factory_layout_migration.py --root "$CANDIDATE" --baseline-root . --before "$BEFORE" --after "$AFTER" --json)"
-            sources="$(printf '%s' "$migration" | jq -ce '
-              .sources | if type == "array" and length > 0 and all(.[]; (.repository | type == "string") and .ref == "refs/heads/beta" and (.sha | test("^[a-f0-9]{40}$"))) then . else error("invalid layout submodule source") end
-            ')"
-            result="$(jq -cn --argjson sources "$sources" '{kind:"factory-layout-source-migration",sources:$sources}')"
-          elif [[ "$HEAD_REF" == xsec-marketplace/stage-first-party-adoption-* || "$HEAD_REF" == xsec-marketplace/adopt-first-party-* ]]; then
-            # Adoption is a two-step non-release transition. The validated
-            # staging PR adds one unsigned assertion; the KMS-generated
-            # activation PR later adds only the matching sidecar and changes
-            # that exact Registry row. These scripts come from checked-out
-            # Factory main; CANDIDATE is data only and is never executed.
-            adoption_shape="$(python scripts/verify_merged_stable_promotion.py --root "$CANDIDATE" --before "$BEFORE" --after "$AFTER" --verify-first-party-adoption-candidate)"
-            expected_adoption_path="$(printf '%s' "$adoption_shape" | jq -er .adoption_path)"
-            expected_plugin_id="$(printf '%s' "$adoption_shape" | jq -er .plugin_id)"
-            adoption_path="$expected_adoption_path"
-            plugin_id="$expected_plugin_id"
-            [[ "$plugin_id" =~ ^[a-z0-9]([a-z0-9.-]{0,62}[a-z0-9])?$ ]] || { echo "The adoption document has an unsafe plugin ID." >&2; exit 1; }
-            python scripts/external_source_factory.py --root "$CANDIDATE" validate --baseline-root . --allow-unsigned-publication-proofs --allow-unsigned-active-release-sidecars
-            sources="$(jq -ce '
-              .source as $source
-              | [
-                  {repository: $source.repository, ref: $source.refs.beta, sha: $source.betaSha},
-                  {repository: $source.repository, ref: $source.refs.stable, sha: $source.stableSha}
-                ]
-              | if all(.[]; (.repository | type == "string") and (.ref == "refs/heads/beta" or .ref == "refs/heads/main") and (.sha | test("^[a-f0-9]{40}$"))) then . else error("invalid adoption source heads") end
-            ' "$CANDIDATE/$adoption_path")"
-            result="$(jq -cn --arg plugin_id "$plugin_id" --argjson sources "$sources" '{kind:"adoption",plugin_id:$plugin_id,sources:$sources}')"
-          elif [[ "$HEAD_REF" == xsec-marketplace/layout-signatures-* ]]; then
-            test -f .xsec-factory/layout-migration.json || {
-              echo "Factory main no longer contains the pending Factory layout marker." >&2
-              exit 1
-            }
-            test ! -e "$CANDIDATE/.xsec-factory/layout-migration.json" || {
-              echo "Factory layout signature candidate must remove the pending marker." >&2
-              exit 1
-            }
-            mapfile -t expected < <(
-              {
-                echo .xsec-factory/layout-migration.json
-                PYTHONPATH=scripts python - <<'PY'
-          import os
-          from pathlib import Path
-          from kms_marketplace_publisher import marketplace_documents, sidecar_path_for, without_official_status_documents
-
-          root = Path(os.environ["CANDIDATE"]).resolve()
-          for document in without_official_status_documents(marketplace_documents(root)):
-              print(sidecar_path_for(document).relative_to(root).as_posix())
-          PY
-              } | LC_ALL=C sort -u
-            )
-            mapfile -t changed < <(git -C "$CANDIDATE" diff --name-only --no-renames "$BEFORE" "$AFTER" | LC_ALL=C sort -u)
-            [ "${#changed[@]}" -eq "${#expected[@]}" ] || { printf 'Unexpected Factory layout signature paths:\n%s\n' "${changed[*]:-<none>}" >&2; exit 1; }
-            for index in "${!expected[@]}"; do
-              [ "${changed[$index]}" = "${expected[$index]}" ] || { printf 'Unexpected Factory layout signature paths:\n%s\n' "${changed[*]:-<none>}" >&2; exit 1; }
-            done
-            verification="$(python scripts/kms_marketplace_publisher.py --root "$CANDIDATE" --verify-active-marketplace-signatures)"
-            source_sha="$(printf '%s' "$verification" | jq -er .source_revision)"
-            git -C "$CANDIDATE" merge-base --is-ancestor "$source_sha" "$AFTER" || {
-              echo "Factory layout sidecars are not bound to a retained protected revision." >&2
-              exit 1
-            }
-            python scripts/external_source_factory.py --root "$CANDIDATE" validate --allow-unsigned-publication-proofs --allow-unsigned-active-release-sidecars
-            result='{"kind":"factory-layout-sidecar-migration","sources":[]}'
-            sources='[]'
-          elif [[ "$HEAD_REF" == xsec-marketplace/default-set-* ]]; then
+          if [[ "$HEAD_REF" == xsec-marketplace/default-set-* ]]; then
             result="$(python scripts/verify_merged_stable_promotion.py --root "$CANDIDATE" \
               --before "$BEFORE" --after "$AFTER" --verify-default-set-transition-candidate)"
             python scripts/external_source_factory.py --root "$CANDIDATE" validate --baseline-root . --allow-unsigned-publication-proofs --allow-unsigned-active-release-sidecars
             sources='[]'
-          elif [[ "$HEAD_REF" == xsec-marketplace/root-package-layout-* ]]; then
-            result="$(python scripts/verify_merged_stable_promotion.py --root "$CANDIDATE" \
-              --before "$BEFORE" --after "$AFTER" --verify-first-party-root-layout-transition)"
-            python scripts/external_source_factory.py --root "$CANDIDATE" validate --baseline-root . --allow-unsigned-publication-proofs --allow-unsigned-active-release-sidecars
-            sources="$(printf '%s' "$result" | jq -ce '.sources')"
-          elif [[ "$HEAD_REF" == xsec-marketplace/refresh-retained-sidecar-* ]]; then
-            # A sidecar repair is a privileged Factory candidate even though
-            # it does not move a channel pointer. It must remain pending until
-            # this exact head has its own source/Codex gates and a detached
-            # JWS verification; a prior green status is never reusable.
-            retained_shape="$(python scripts/verify_merged_stable_promotion.py --root "$CANDIDATE" --before "$BEFORE" --after "$AFTER" --verify-retained-sidecar-refresh-candidate)"
-            plugin_id="$(printf '%s' "$retained_shape" | jq -er .plugin_id)"
-            python scripts/kms_marketplace_publisher.py --root "$CANDIDATE" --verify-retained-release-signature --retained-release-plugin-id "$plugin_id"
-            result="$(jq -cn --arg plugin_id "$plugin_id" '{kind:"retained-sidecar-refresh",plugin_id:$plugin_id,sources:[]}')"
-            sources='[]'
           else
             case "$HEAD_REF" in
               xsec-marketplace/publish-*|xsec-marketplace/batch-*|xsec-marketplace/external-version-*|xsec-marketplace/external-beta-*|xsec-marketplace/external-stable-*|xsec-marketplace/promote-stable-*) ;;
-              *) echo "Final gate accepts only an exact pending layout migration or a protected Factory publication branch." >&2; exit 1 ;;
+              *) echo "Final gate accepts only a protected Factory publication branch." >&2; exit 1 ;;
             esac
             result="$(python scripts/verify_merged_stable_promotion.py --root "$CANDIDATE" --before "$BEFORE" --after "$AFTER" --classify)"
             kind="$(printf '%s' "$result" | jq -er .kind)"
