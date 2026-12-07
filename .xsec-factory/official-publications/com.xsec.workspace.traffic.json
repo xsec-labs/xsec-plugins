@@ -31,6 +31,21 @@
         "url": "artifacts/com.xsec.workspace.traffic-2.2.1-sha256-09f3a40647a9b0cf-any-any.xsec-plugin"
       },
       "publisher": "xsec-marketplace-bot"
+    },
+    {
+      "channel": "beta",
+      "releaseId": "sha256-171319664f8fa4529d1c99f8967425cacdd93dc47b87f4c613708a164365ca03",
+      "source": {
+        "repository": "xsec-labs/xsec-plugin-traffic",
+        "path": ".",
+        "ref": "refs/heads/main",
+        "sha": "c5ee134910e7ddbed33355710166083f2c416947"
+      },
+      "artifact": {
+        "sha256": "70ee8bfa9144956f60dd5d49b7a90bcc9bf32d481d18209ebd4ebfd5762579d0",
+        "url": "artifacts/com.xsec.workspace.traffic-2.2.2-sha256-70ee8bfa9144956f-any-any.xsec-plugin"
+      },
+      "publisher": "github-actions[bot]"
     }
   ]
 }

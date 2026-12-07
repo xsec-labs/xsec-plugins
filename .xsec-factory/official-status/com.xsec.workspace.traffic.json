@@ -6,21 +6,21 @@
     "repository": "xsec-labs/xsec-plugin-traffic",
     "path": ".",
     "refs": {
-      "beta": "refs/heads/beta",
+      "beta": "refs/heads/main",
       "stable": "refs/heads/main"
     },
-    "betaSha": "ae227ba517a8113a3092835f3e9c2adde112ab03",
+    "betaSha": "c5ee134910e7ddbed33355710166083f2c416947",
     "stableSha": null,
-    "mainGateSha": "6f778ecb16e7c81d4879d9bc8d4fa431a2a5f735"
+    "mainGateSha": "c5ee134910e7ddbed33355710166083f2c416947"
   },
   "release": {
-    "betaReleaseId": "sha256-ba7522c8ff67eccbd18d025c1588bc39522a719695e05454e112e8a7f11bdfaa",
+    "betaReleaseId": "sha256-171319664f8fa4529d1c99f8967425cacdd93dc47b87f4c613708a164365ca03",
     "stableReleaseId": null
   },
   "publication": {
     "state": "waiting_for_smoke",
-    "deliveryId": "batch-45353171091.1",
-    "factoryRunUrl": "https://github.com/xsec-labs/xsec-plugins/actions/runs/45353171091",
+    "deliveryId": "47783548952.1",
+    "factoryRunUrl": "https://github.com/xsec-labs/xsec-plugins/actions/runs/47783548952",
     "smokeRunUrl": null,
     "marketplaceRevision": null
   }
