@@ -33,11 +33,27 @@
           "sha256": "09f3a40647a9b0cf81a00cbcd7c5c69a38f10f778b0701ceccadffce759925ae"
         }
       ]
+    },
+    {
+      "releaseId": "sha256-171319664f8fa4529d1c99f8967425cacdd93dc47b87f4c613708a164365ca03",
+      "version": "2.2.2",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^1.5.0"
+      },
+      "artifacts": [
+        {
+          "os": "any",
+          "arch": "any",
+          "url": "artifacts/com.xsec.workspace.traffic-2.2.2-sha256-70ee8bfa9144956f-any-any.xsec-plugin",
+          "sha256": "70ee8bfa9144956f60dd5d49b7a90bcc9bf32d481d18209ebd4ebfd5762579d0"
+        }
+      ]
     }
   ],
   "channels": {
     "beta": {
-      "releaseId": "sha256-ba7522c8ff67eccbd18d025c1588bc39522a719695e05454e112e8a7f11bdfaa"
+      "releaseId": "sha256-171319664f8fa4529d1c99f8967425cacdd93dc47b87f4c613708a164365ca03"
     },
     "stable": null
   }
