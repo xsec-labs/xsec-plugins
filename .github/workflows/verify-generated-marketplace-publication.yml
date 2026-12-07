@@ -32,10 +32,6 @@ jobs:
           AFTER: ${{ github.event_name == 'merge_group' && github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if [ -f .xsec-factory/layout-migration.json ]; then
-            echo "Pending Factory layout migration has no source-freshness proof."
-            exit 0
-          fi
           if git diff --quiet "$BEFORE" "$AFTER" -- .agents/plugins .xsec-factory plugins .gitmodules; then
             echo "This PR does not change a generated Marketplace release surface."
             exit 0
@@ -58,10 +54,6 @@ jobs:
           AFTER: ${{ github.event_name == 'merge_group' && github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if [ -f .xsec-factory/layout-migration.json ]; then
-            echo "Pending Factory layout migration has no source-freshness proof."
-            exit 0
-          fi
           if git diff --quiet "$BEFORE" "$AFTER" -- .agents/plugins .xsec-factory plugins .gitmodules; then
             echo "This PR does not change a generated Marketplace release surface."
             exit 0

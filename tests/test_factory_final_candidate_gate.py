@@ -8,28 +8,23 @@ ROOT = Path(__file__).resolve().parents[1]
 ARM_WORKFLOW = ROOT / ".github" / "workflows" / "arm-generated-marketplace-final-merge.yml"
 FINAL_WORKFLOW = ROOT / ".github" / "workflows" / "final-merge-generated-marketplace-pr.yml"
 SELECTED_FINALIZER_WORKFLOW = ROOT / ".github" / "workflows" / "finalize-selected-generated-marketplace-pr.yml"
-ADOPTION_WORKFLOW = ROOT / ".github" / "workflows" / "adopt-first-party.yml"
 
 
 class FactoryFinalCandidateGateWorkflowTests(unittest.TestCase):
-    def test_retained_sidecar_refresh_is_a_pending_factory_candidate(self) -> None:
+    def test_generated_publication_is_a_pending_factory_candidate(self) -> None:
         workflow = ARM_WORKFLOW.read_text(encoding="utf-8")
         # Both the event branch and every same-repository Factory PR with a
-        # shared head SHA must identify the generated repair, even if that
+        # shared head SHA must identify the generated publication, even if that
         # Factory PR was closed without merging. The commit-association API
         # omits such closed PRs before default-branch inclusion, so this must
         # use the complete main-targeting PR inventory. Otherwise an ordinary
         # same-SHA PR could overwrite its required pending status with success.
-        self.assertGreaterEqual(workflow.count("xsec-marketplace/refresh-retained-sidecar-"), 2)
+        self.assertGreaterEqual(workflow.count("xsec-marketplace/external-version-"), 2)
         self.assertIn('pulls?state=all&base=main&per_page=100', workflow)
         self.assertIn('any(.[][]; .head.sha == $sha and .head.repo.full_name == $repo', workflow)
         self.assertNotIn('commits/${PR_HEAD_SHA}/pulls', workflow)
         self.assertIn("factory_generated=true", workflow)
         self.assertIn("state=pending", workflow)
-        # Both stages are privileged Factory changes. The arm
-        # workflow must keep an ordinary same-SHA PR from overwriting either
-        # candidate's required pending finalizer status.
-        self.assertGreaterEqual(workflow.count("xsec-marketplace/stage-first-party-adoption-"), 2)
 
     def test_release_shaped_content_is_pending_even_on_an_ordinary_branch(self) -> None:
         workflow = ARM_WORKFLOW.read_text(encoding="utf-8")
@@ -83,21 +78,13 @@ class FactoryFinalCandidateGateWorkflowTests(unittest.TestCase):
         self.assertIn('[ "$registry_only" != "true" ]', arm)
         self.assertEqual(freshness.count('marketplace_paths" = ".xsec-factory/official-registry.json"'), 2)
 
-    def test_final_gate_revalidates_narrow_adoption_and_sidecar_candidates(self) -> None:
+    def test_final_gate_revalidates_the_generated_publication_candidates(self) -> None:
         workflow = FINAL_WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("xsec-marketplace/stage-first-party-adoption-*", workflow)
-        self.assertIn("Adoption is a two-step non-release transition", workflow)
-        self.assertIn("staging PR adds one unsigned assertion", workflow)
-        self.assertIn("activation PR later adds only the matching sidecar", workflow)
-        self.assertIn("xsec-marketplace/refresh-retained-sidecar-*", workflow)
         self.assertIn('elif [ "$kind" = "maintenance" ]; then', workflow)
         self.assertIn("--allow-unsigned-active-release-sidecars", workflow)
         self.assertIn("(.promotions // [])[]", workflow)
         self.assertIn("beta-smoke-ready", workflow)
         self.assertIn("Only external Beta or signed batch branches may reopen a no-pointer Desktop smoke cycle", workflow)
-        self.assertIn("--verify-first-party-adoption-candidate", workflow)
-        self.assertIn("--verify-retained-sidecar-refresh-candidate", workflow)
-        self.assertIn("--verify-retained-release-signature --retained-release-plugin-id", workflow)
         self.assertIn("exact PR head has no successful Factory source gate", workflow)
         self.assertIn("Require a current source gate", workflow)
         self.assertIn("Require source-gated automatic finalization", workflow)
@@ -140,24 +127,8 @@ class FactoryFinalCandidateGateWorkflowTests(unittest.TestCase):
         self.assertIn("pull-requests: write", selected.split("jobs:", 1)[0])
 
     def test_every_generated_candidate_skips_bot_review_requests(self) -> None:
-        workflows = (
-            "publish.yml",
-            "stage-first-party-adoption.yml",
-            "adopt-first-party.yml",
-            "refresh-retained-sidecars.yml",
-            "migrate-factory-layout-sidecars.yml",
-        )
-        for workflow_name in workflows:
-            workflow = (ROOT / ".github" / "workflows" / workflow_name).read_text(encoding="utf-8")
-            with self.subTest(workflow=workflow_name):
-                self.assertNotIn("@coderabbitai review", workflow)
-
-    def test_adoption_signer_uses_the_retained_protected_pre_staging_revision(self) -> None:
-        workflow = ADOPTION_WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn(".legacy.factoryRevision", workflow)
-        self.assertIn('git merge-base --is-ancestor "$baseline_revision" HEAD', workflow)
-        self.assertIn('git cat-file -e "${baseline_revision}^{commit}"', workflow)
-        self.assertNotIn("git log --diff-filter=A", workflow)
+        workflow = (ROOT / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
+        self.assertNotIn("@coderabbitai review", workflow)
 
     def test_final_gate_never_turns_the_arm_owned_candidate_status_green(self) -> None:
         workflow = FINAL_WORKFLOW.read_text(encoding="utf-8")

@@ -8,9 +8,6 @@ ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
 LIFECYCLE = ROOT / "docs" / "plugin-development-release-lifecycle.md"
 PUBLISH_WORKFLOW = ROOT / ".github" / "workflows" / "publish.yml"
-REFRESH_SIDECAR_WORKFLOW = ROOT / ".github" / "workflows" / "refresh-retained-sidecars.yml"
-ADOPTION_WORKFLOW = ROOT / ".github" / "workflows" / "adopt-first-party.yml"
-STAGE_ADOPTION_WORKFLOW = ROOT / ".github" / "workflows" / "stage-first-party-adoption.yml"
 MERGE_GUARD_WORKFLOW = ROOT / ".github" / "workflows" / "verify-generated-marketplace-publication.yml"
 ARM_FINAL_GATE_WORKFLOW = ROOT / ".github" / "workflows" / "arm-generated-marketplace-final-merge.yml"
 FINAL_MERGE_WORKFLOW = ROOT / ".github" / "workflows" / "final-merge-generated-marketplace-pr.yml"
@@ -126,8 +123,6 @@ class ReleaseLifecycleDocumentationTests(unittest.TestCase):
         self.assertNotIn("actions/checkout", arm)
         self.assertIn("factory_generated=true", arm)
         self.assertIn("factory_generated=false", arm)
-        self.assertIn("xsec-marketplace/adopt-first-party-", arm)
-        self.assertIn("xsec-marketplace/stage-first-party-adoption-", arm)
         self.assertIn("pulls?state=all&base=main&per_page=100", arm)
         self.assertIn("factory_for_sha", arm)
         self.assertNotIn("commits/${PR_HEAD_SHA}/pulls", arm)
@@ -150,7 +145,6 @@ class ReleaseLifecycleDocumentationTests(unittest.TestCase):
         self.assertIn("stable-maintenance", final_merge)
         self.assertIn("beta-smoke-ready", final_merge)
         self.assertIn("external-stable-*", final_merge)
-        self.assertIn("adopt-first-party-*", final_merge)
         self.assertIn("validate --baseline-root .", final_merge)
         self.assertIn("factory-publication-sources.json", final_merge)
         self.assertIn("-f sha=\"$HEAD_SHA\"", final_merge)
@@ -189,8 +183,6 @@ class ReleaseLifecycleDocumentationTests(unittest.TestCase):
     def test_pending_generated_pr_scan_is_paginated_before_every_kms_call(self) -> None:
         workflows = (
             PUBLISH_WORKFLOW,
-            REFRESH_SIDECAR_WORKFLOW,
-            ADOPTION_WORKFLOW,
         )
         for workflow_path in workflows:
             workflow = workflow_path.read_text(encoding="utf-8")
@@ -215,47 +207,6 @@ class ReleaseLifecycleDocumentationTests(unittest.TestCase):
                     self.assertNotIn('.xsec-factory/official-status-proofs/', guard)
                 else:
                     self.assertIn('select(startswith("xsec-marketplace/"))', workflow)
-
-    def test_retained_sidecar_refresh_is_manual_narrow_and_never_auto_merges(self) -> None:
-        workflow = REFRESH_SIDECAR_WORKFLOW.read_text(encoding="utf-8")
-        readme = README.read_text(encoding="utf-8")
-        for required_rule in (
-            "workflow_dispatch:",
-            "refs/heads/main",
-            "environment: production",
-            "XSEC_MARKETPLACE_PUBLISH_TOKEN",
-            "id-token: write",
-            "xsec-marketplace-publish-main",
-            "validate_market.py source --source-root . --built-root .",
-            "--retained-release-plugin-id",
-            "--validate-only --retained-release-plugin-id",
-            "--verify-retained-release-signature --retained-release-plugin-id",
-            "external_source_factory.py validate",
-            "git ls-files --others --exclude-standard",
-            "The source gate passed. The final merge may now run.",
-        ):
-            with self.subTest(required_rule=required_rule):
-                self.assertIn(required_rule, workflow)
-        self.assertNotIn("github.ref_protected", workflow)
-        self.assertNotIn('pulls/${pull_number}/merge', workflow)
-        self.assertNotIn("XSEC_DESKTOP_REPOSITORY_DISPATCH_TOKEN", workflow)
-        self.assertNotIn("@coderabbitai review", workflow)
-        self.assertNotIn("review_body=", workflow)
-        self.assertNotIn("\n\nThis PR was generated", workflow)
-
-    def test_adoption_workflows_do_not_request_bot_review(self) -> None:
-        workflow = ADOPTION_WORKFLOW.read_text(encoding="utf-8")
-        stage = STAGE_ADOPTION_WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("workflow_dispatch:", workflow)
-        self.assertIn("workflow_dispatch:", stage)
-        self.assertIn("group: xsec-marketplace-publish-main", stage)
-        self.assertIn("Stage only the immutable unsigned adoption proof", stage)
-        self.assertIn("The Registry remains pending-adoption", stage)
-        self.assertNotIn("@coderabbitai review", workflow)
-        self.assertNotIn("@coderabbitai review", stage)
-        self.assertNotIn("review_body=", workflow)
-        self.assertNotIn("review_body=", stage)
-        self.assertNotIn("\n\nThis is an immutable first-party adoption", workflow)
 
     def test_final_gate_arms_shared_commit_status_only_after_slurping_all_main_pr_pages(self) -> None:
         workflow = ARM_FINAL_GATE_WORKFLOW.read_text(encoding="utf-8")
