@@ -14,7 +14,7 @@ Factory 保存审查后的源码注册、生成快照、不可变制品与来源
   "source": {
     "repository": "owner/repository",
     "path": ".",
-    "refs": {"beta": "refs/heads/beta", "stable": "refs/heads/main"}
+    "refs": {"beta": "refs/heads/main", "stable": "refs/heads/main"}
   },
   "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
   "category": "Security",

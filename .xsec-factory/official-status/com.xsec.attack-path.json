@@ -6,7 +6,7 @@
     "repository": "xsec-labs/xsec-plugin-attack-path",
     "path": ".",
     "refs": {
-      "beta": "refs/heads/beta",
+      "beta": "refs/heads/main",
       "stable": "refs/heads/main"
     },
     "betaSha": "071bb0a5dd2e5777d0850ede561871bdc2d781f0",
