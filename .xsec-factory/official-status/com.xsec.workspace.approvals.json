@@ -6,7 +6,7 @@
     "repository": "xsec-labs/xsec-plugin-approvals",
     "path": ".",
     "refs": {
-      "beta": "refs/heads/beta",
+      "beta": "refs/heads/main",
       "stable": "refs/heads/main"
     },
     "betaSha": "6ac3fe39e2d80f2b9d1ba5cf1ca7126eb773698f",

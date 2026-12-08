@@ -1131,7 +1131,7 @@ class MergedMarketplacePublicationTests(unittest.TestCase):
         (root / ".gitmodules").write_text(
             "".join(
                 f'[submodule "plugins/{entry["pluginId"]}"]\n\tpath = plugins/{entry["pluginId"]}\n'
-                f'\turl = https://github.com/{entry["source"]["repository"]}.git\n\tbranch = beta\n'
+                f'\turl = https://github.com/{entry["source"]["repository"]}.git\n\tbranch = main\n'
                 for entry in existing
             ),
             encoding="utf-8",
@@ -1152,7 +1152,7 @@ class MergedMarketplacePublicationTests(unittest.TestCase):
         modules = (root / ".gitmodules").read_text(encoding="utf-8").rstrip("\n")
         (root / ".gitmodules").write_text(
             f'{modules}\n[submodule "plugins/{new_id}"]\n\tpath = plugins/{new_id}\n'
-            f"\turl = https://github.com/{added['source']['repository']}.git\n\tbranch = beta\n",
+            f"\turl = https://github.com/{added['source']['repository']}.git\n\tbranch = main\n",
             encoding="utf-8",
         )
         git(root, "add", "--all", "--", ".", ":(exclude)plugins")
@@ -1191,7 +1191,11 @@ class MergedMarketplacePublicationTests(unittest.TestCase):
             root = Path(directory)
             before, after = self.make_root_package_addition(root)
             modules = (root / ".gitmodules").read_text(encoding="utf-8")
-            (root / ".gitmodules").write_text(modules.replace("branch = beta\n", "branch = main\n"), encoding="utf-8")
+            head, marker, tail = modules.rpartition('[submodule "plugins/com.xsec.code-audit"]')
+            self.assertTrue(marker, "new root-package subproject entry header not found")
+            (root / ".gitmodules").write_text(
+                head + marker + tail.replace("branch = main\n", "branch = beta\n"), encoding="utf-8"
+            )
             git(root, "add", "--all", "--", ".", ":(exclude)plugins")
             git(root, "commit", "--quiet", "-m", "wrong subproject branch")
             after = git(root, "rev-parse", "HEAD")

@@ -675,7 +675,7 @@ def verify_first_party_root_package_addition(root: Path, before: str, after: str
         f'[submodule "plugins/{plugin_id}"]\n'
         f"\tpath = plugins/{plugin_id}\n"
         f"\turl = https://github.com/{source['repository']}.git\n"
-        "\tbranch = beta"
+        "\tbranch = main"
     )
     before_modules = git_text(root, ["show", f"{before}:.gitmodules"])
     after_modules = git_text(root, ["show", f"{after}:.gitmodules"])
