@@ -68,7 +68,7 @@ def release(version: str, digest_seed: str) -> dict[str, object]:
 
 class MergedMarketplacePublicationTests(unittest.TestCase):
     def make_repository(
-        self, root: Path, *, registered: bool = False, with_release_history: bool = True
+        self, root: Path, *, registered: bool = False, with_release_history: bool = True, beta_ref: str = "refs/heads/beta"
     ) -> tuple[str, dict[str, object], dict[str, object]]:
         stable = release("1.0.0", "stable")
         beta = release("1.1.0", "beta")
@@ -94,7 +94,7 @@ class MergedMarketplacePublicationTests(unittest.TestCase):
                             "source": {
                                 "repository": "example/plugin",
                                 "path": f"plugins/{PLUGIN_ID}",
-                                "refs": {"beta": "refs/heads/beta", "stable": "refs/heads/main"},
+                                "refs": {"beta": beta_ref, "stable": "refs/heads/main"},
                             },
                             "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
                             "category": "Security",
@@ -143,6 +143,7 @@ class MergedMarketplacePublicationTests(unittest.TestCase):
         main_gate_sha: str = "b" * 40,
         state: str = "waiting_for_smoke",
         stable_release_id: str | None = None,
+        beta_ref: str = "refs/heads/beta",
     ) -> None:
         write_json(
             root / f".xsec-factory/official-status/{plugin_id}.json",
@@ -153,7 +154,7 @@ class MergedMarketplacePublicationTests(unittest.TestCase):
                 "source": {
                     "repository": "example/plugin",
                     "path": f"plugins/{plugin_id}",
-                    "refs": {"beta": "refs/heads/beta", "stable": "refs/heads/main"},
+                    "refs": {"beta": beta_ref, "stable": "refs/heads/main"},
                     "betaSha": beta_sha,
                     "stableSha": None,
                     "mainGateSha": main_gate_sha,
@@ -767,6 +768,56 @@ class MergedMarketplacePublicationTests(unittest.TestCase):
                     ],
                 },
             )
+
+    def test_classifies_no_pointer_beta_smoke_ready_for_legacy_and_current_beta_provenance_ref(self) -> None:
+        # Beta moved from refs/heads/beta to refs/heads/main. Publication events
+        # recorded before the move still name refs/heads/beta; the pointerless
+        # recheck must accept them, and events naming the current ref too.
+        for event_ref in ("refs/heads/beta", "refs/heads/main"):
+            with self.subTest(event_ref=event_ref), tempfile.TemporaryDirectory(
+                prefix="xsec-merged-beta-provenance-ref-"
+            ) as directory:
+                root = Path(directory)
+                _, stable, beta = self.make_repository(root, registered=True, beta_ref="refs/heads/main")
+                self.write_release(root, [stable, beta], beta=beta["releaseId"], stable=stable["releaseId"])
+                write_json(root / ".agents/plugins/marketplace.json", {"plugins": [{"source": {"path": f"./{snapshot_path(PLUGIN_ID)}"}}]})
+                event = {
+                    "channel": "beta",
+                    "releaseId": beta["releaseId"],
+                    "source": {"repository": "example/plugin", "path": f"plugins/{PLUGIN_ID}", "ref": event_ref, "sha": "a" * 40},
+                    "artifact": {"sha256": beta["artifacts"][0]["sha256"], "url": beta["artifacts"][0]["url"]},
+                    "publisher": "factory",
+                }
+                write_json(root / f".xsec-factory/official-publications/{PLUGIN_ID}.json", {"schemaVersion": 1, "pluginId": PLUGIN_ID, "events": [event]})
+                proof = root / f".xsec-factory/official-publication-proofs/{PLUGIN_ID}.json"
+                proof.parent.mkdir(parents=True, exist_ok=True)
+                proof.write_text("baseline evidence signature\n", encoding="utf-8")
+                self.write_inflight_beta_status(
+                    root, beta, beta_ref="refs/heads/main", main_gate_sha="c" * 40, state="waiting_for_beta", stable_release_id=stable["releaseId"]
+                )
+                before = self.commit(root, "beta awaits a reproducible main")
+                (root / ".agents/plugins/marketplace.json.sig.jws.json").write_text("refreshed index signature\n", encoding="utf-8")
+                (root / snapshot_path(PLUGIN_ID) / ".xsec-market/releases.json.sig.jws.json").write_text("refreshed release signature\n", encoding="utf-8")
+                proof.write_text("refreshed evidence signature\n", encoding="utf-8")
+                self.write_inflight_beta_status(
+                    root, beta, beta_ref="refs/heads/main", main_gate_sha="d" * 40, state="waiting_for_smoke", stable_release_id=stable["releaseId"]
+                )
+                after = self.commit(root, "main now reproduces existing beta")
+
+                self.assertEqual(
+                    verifier.classify_merged_change(root, before, after),
+                    {
+                        "kind": "beta-smoke-ready",
+                        "promotions": [
+                            {
+                                "plugin_id": PLUGIN_ID,
+                                "release_id": beta["releaseId"],
+                                "source": {"repository": "example/plugin", "ref": "refs/heads/main", "sha": "a" * 40},
+                                "main_source": {"repository": "example/plugin", "ref": "refs/heads/main", "sha": "d" * 40},
+                            }
+                        ],
+                    },
+                )
 
     def test_classifies_no_pointer_first_party_beta_smoke_ready_with_its_advanced_gitlink(self) -> None:
         with tempfile.TemporaryDirectory(prefix="xsec-merged-first-party-beta-smoke-ready-") as directory:

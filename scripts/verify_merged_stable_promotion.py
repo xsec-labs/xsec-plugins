@@ -38,6 +38,9 @@ GITLINK_PATH_PATTERN = re.compile(rf"^plugins/({PLUGIN_ID_PATTERN})$")
 MARKETPLACE_INDEX = ".agents/plugins/marketplace.json"
 MARKETPLACE_SIDECAR = ".agents/plugins/marketplace.json.sig.jws.json"
 REGISTRY_PATH = ".xsec-factory/official-registry.json"
+# Beta provenance ref before the Beta channel moved to refs/heads/main; retained
+# publication events still name it, so pointerless Beta-smoke rechecks accept it.
+LEGACY_BETA_REF = "refs/heads/beta"
 ROOT_PACKAGE_LAYOUT_MARKER = ".xsec-factory/root-package-layout.json"
 PROJECT_WORKSPACE_PLUGIN_ID = "com.xsec.project-workspace"
 ATTACK_PATH_PLUGIN_ID = "com.xsec.attack-path"
@@ -1391,7 +1394,7 @@ def verify_beta_smoke_ready_one(
         and isinstance(event.get("source"), dict)
         and event["source"].get("repository") == source_identity["repository"]
         and event["source"].get("path") == source_identity["path"]
-        and event["source"].get("ref") == source_identity["beta_ref"]
+        and event["source"].get("ref") in {source_identity["beta_ref"], LEGACY_BETA_REF}
         and event["source"].get("sha") == after_source["betaSha"]
     ]
     if len(beta_events) != 1:
