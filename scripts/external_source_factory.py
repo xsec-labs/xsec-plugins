@@ -3500,7 +3500,7 @@ def validate_first_party_subprojects(
         fail("Factory subproject manifest does not match first-party plugins")
     for plugin_id, repository in expected.items():
         path = f"plugins/{plugin_id}"
-        if settings[path] != {"path": path, "url": f"https://github.com/{repository}.git", "branch": "beta"}:
+        if settings[path] != {"path": path, "url": f"https://github.com/{repository}.git", "branch": "main"}:
             fail(f"Factory subproject source is invalid for {plugin_id}")
 
 

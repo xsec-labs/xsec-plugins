@@ -1025,7 +1025,7 @@ def pending_registry_entry(factory_root: Path, plugin_id: str) -> dict[str, obje
         "source": {
             "repository": FIRST_PARTY_APPROVED_SOURCES[plugin_id],
             "path": ".",
-            "refs": {"beta": "refs/heads/beta", "stable": "refs/heads/main"},
+            "refs": {"beta": "refs/heads/main", "stable": "refs/heads/main"},
         },
         "policy": {"installation": "INSTALLED_BY_DEFAULT", "authentication": "ON_INSTALL"},
         "category": read_category(factory_root, plugin_id),
@@ -1255,14 +1255,14 @@ def replace_plugin_tree(repository: Path, plugin_id: str, artifact: Path, record
 
 def write_standard_layout(repository: Path, plugin_id: str) -> None:
     source_repository = FIRST_PARTY_APPROVED_SOURCES[plugin_id]
-    readme = f"""# {plugin_id}\n\nThis is the public source repository for `{plugin_id}`. It was materialized from\nthe immutable signed XSEC Marketplace release during the first-party source\nmigration. Develop on `beta`; merge reviewed, tested changes to `main` for the\nStable source line.\n\nMarketplace artifacts, release indexes, signatures, and Factory adoption proof\nremain in [xsec-labs/xsec-plugins](https://github.com/xsec-labs/xsec-plugins).\nThis source repository never stores Factory credentials or KMS material.\n\nSource repository: <https://github.com/{source_repository}>\n"""
+    readme = f"""# {plugin_id}\n\nThis is the public source repository for `{plugin_id}`. It was materialized from\nthe immutable signed XSEC Marketplace release during the first-party source\nmigration. Develop reviewed, tested changes on `main`, which is the only source line.\n\nMarketplace artifacts, release indexes, signatures, and Factory adoption proof\nremain in [xsec-labs/xsec-plugins](https://github.com/xsec-labs/xsec-plugins).\nThis source repository never stores Factory credentials or KMS material.\n\nSource repository: <https://github.com/{source_repository}>\n"""
     workflow = """name: Plugin source validation
 
 on:
   push:
-    branches: [main, beta]
+    branches: [main]
   pull_request:
-    branches: [main, beta]
+    branches: [main]
 
 permissions:
   contents: read
@@ -1421,9 +1421,6 @@ def materialize_repository(factory_root: Path, plugin_id: str, repository: Path)
     if repository.exists():
         fail("materialization repository path must not already exist")
     authenticated_release = verify_retained_release_signature(factory_root, plugin_id)
-    beta_record, beta_artifact = selected_release_artifact(
-        factory_root, plugin_id, "beta", release_document=authenticated_release
-    )
     stable_record, stable_artifact = selected_release_artifact(
         factory_root, plugin_id, "stable", release_document=authenticated_release
     )
@@ -1438,20 +1435,9 @@ def materialize_repository(factory_root: Path, plugin_id: str, repository: Path)
         stable_record,
         1,
     )
-    beta_commit = commit_materialized_branch(
-        repository,
-        "beta",
-        history,
-        plugin_id,
-        "beta",
-        beta_artifact,
-        beta_record,
-        2,
-    )
     assert_no_factory_content(repository, "main")
-    assert_no_factory_content(repository, "beta")
     return {
-        "sourceCommits": {"beta": beta_commit, "stable": stable_commit},
+        "sourceCommits": {"stable": stable_commit},
         "pendingAdoptionRegistry": pending_registry_entry(factory_root, plugin_id),
     }
 
@@ -1480,7 +1466,6 @@ def push_candidate(repository: Path, plugin_id: str, target: str, credential_hel
     # still happen after every command that might refresh repository state.
     assert_no_local_url_rewrites(repository)
     assert_no_factory_content(repository, "refs/heads/main")
-    assert_no_factory_content(repository, "refs/heads/beta")
     # Preflight away from the candidate repository so neither a local URL
     # alias nor a parent worktree config can reinterpret the approved literal.
     with tempfile.TemporaryDirectory(prefix="xsec-source-target-check-") as directory:
@@ -1492,7 +1477,6 @@ def push_candidate(repository: Path, plugin_id: str, target: str, credential_hel
                 "--heads",
                 canonical_target,
                 "refs/heads/main",
-                "refs/heads/beta",
             ],
             cwd=transport_root,
             environment=sealed_transport_environment(
@@ -1501,7 +1485,7 @@ def push_candidate(repository: Path, plugin_id: str, target: str, credential_hel
             ),
         ).stdout
     if heads.strip():
-        fail("target already has main or beta; materialization refuses to overwrite or force-push")
+        fail("target already has main; materialization refuses to overwrite or force-push")
     # There is deliberately no candidate-repository Git command between this
     # final inspection and the write.  This makes the HTTP/URL/worktree seal
     # apply to the exact configuration consumed by the credentialed push.
@@ -1519,7 +1503,6 @@ def push_candidate(repository: Path, plugin_id: str, target: str, credential_hel
             "--no-verify",
             canonical_target,
             "refs/heads/main:refs/heads/main",
-            "refs/heads/beta:refs/heads/beta",
         ],
         cwd=repository,
         environment=environment,
@@ -1531,7 +1514,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--root", type=Path, default=ROOT, help="xsec-plugins Factory worktree root")
     parser.add_argument("--plugin-id", required=True, help="an approved first-party plugin ID")
     parser.add_argument("--target", help="exact approved GitHub source repository URL; required with --push")
-    parser.add_argument("--push", action="store_true", help="push new main/beta branches after an exact-target preflight")
+    parser.add_argument("--push", action="store_true", help="push the new main branch after an exact-target preflight")
     parser.add_argument(
         "--credential-helper",
         choices=sorted(PUSH_CREDENTIAL_HELPERS),
