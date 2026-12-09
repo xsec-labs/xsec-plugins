@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+import json
+import os
+import re
+import subprocess
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -8,6 +14,23 @@ ROOT = Path(__file__).resolve().parents[1]
 ARM_WORKFLOW = ROOT / ".github" / "workflows" / "arm-generated-marketplace-final-merge.yml"
 FINAL_WORKFLOW = ROOT / ".github" / "workflows" / "final-merge-generated-marketplace-pr.yml"
 SELECTED_FINALIZER_WORKFLOW = ROOT / ".github" / "workflows" / "finalize-selected-generated-marketplace-pr.yml"
+VERIFY_WORKFLOW = ROOT / ".github" / "workflows" / "verify-generated-marketplace-publication.yml"
+FRESHNESS_STEP = "Reject a generated PR whose registered source branch advanced before merge"
+PLUGIN_ID = "com.xsec.example"
+REPOSITORY = "xsec-labs/example-plugin"
+REF = "refs/heads/main"
+LIVE_HEAD = "1" * 40
+OLD_HEAD = "2" * 40
+# Stand-ins for git and python on PATH; the step's own bash and jq run unchanged.
+FAKE_GIT = """#!/usr/bin/env bash
+case "$*" in
+  *"diff --quiet"*) exit 1 ;;
+  *"diff --name-only"*) echo ".xsec-factory/official-status/com.xsec.example.json" ;;
+  *ls-remote*) printf '%s\\trefs/heads/main\\n' "$FAKE_LIVE_HEAD" ;;
+  *) echo "unexpected git call: $*" >&2; exit 99 ;;
+esac
+"""
+FAKE_PYTHON = '#!/usr/bin/env bash\ncat "$FAKE_CLASSIFIED_JSON"\n'
 
 
 class FactoryFinalCandidateGateWorkflowTests(unittest.TestCase):
@@ -207,31 +230,6 @@ class FactoryFinalCandidateGateWorkflowTests(unittest.TestCase):
         self.assertIn("permission-contents: read", source_token)
         self.assertNotIn("permission-contents: write", source_token)
 
-    def test_beta_source_gate_rechecks_both_registered_branch_heads(self) -> None:
-        workflow = FINAL_WORKFLOW.read_text(encoding="utf-8")
-        freshness = (ROOT / ".github" / "workflows" / "verify-generated-marketplace-publication.yml").read_text(encoding="utf-8")
-
-        # Every registered source is rechecked under one of two rules. A source
-        # that comes with main_source is the Beta source (role "beta"): it only
-        # has to be an ancestor of its live head, which
-        # scripts/verify_source_ancestry.py proves. main_source and every other
-        # source (role "main") must equal the live head. The final gates hand the
-        # read-only Source App header to the helper through the environment;
-        # the PR-stage gate has no secret and stays anonymous.
-        for text in (workflow, freshness):
-            self.assertIn('(if .main_source then .source + {role: "beta"} else .source + {role: "main"} end)', text)
-            self.assertIn('((.main_source // empty) + {role: "main"})', text)
-            self.assertNotIn("| .source, (.main_source // empty)", text)
-            self.assertIn("jq -er .role", text)
-            self.assertIn('if [ "$actual_sha" != "$expected_sha" ]; then', text)
-            self.assertIn('[ "$role" != "beta" ]', text)
-            self.assertIn("python scripts/verify_source_ancestry.py", text)
-        self.assertEqual(
-            workflow.count('SOURCE_GIT_AUTH_HEADER="$token_header" python scripts/verify_source_ancestry.py'),
-            3,
-        )
-        self.assertNotIn("SOURCE_GIT_AUTH_HEADER", freshness)
-
     def test_finalizer_requires_the_exact_pr_source_gate(self) -> None:
         workflow = FINAL_WORKFLOW.read_text(encoding="utf-8")
 
@@ -277,6 +275,91 @@ class FactoryFinalCandidateGateWorkflowTests(unittest.TestCase):
         self.assertIn("expected one ready current-baseline generated PR", workflow)
         self.assertIn("refs/heads/main", FINAL_WORKFLOW.read_text(encoding="utf-8"))
         self.assertIn("source-freshness-gate", workflow)
+
+
+def source(sha: str) -> dict[str, str]:
+    return {"repository": REPOSITORY, "ref": REF, "sha": sha}
+
+
+def beta_promotion(*, beta_sha: str, main_sha: str) -> dict[str, object]:
+    """A source-only Beta record: the Beta source and the main gate it was smoked against."""
+    return {"plugin_id": PLUGIN_ID, "release_id": "sha256-beta", "source": source(beta_sha), "main_source": source(main_sha)}
+
+
+def stable_promotion(sha: str) -> dict[str, object]:
+    return {"plugin_id": PLUGIN_ID, "release_id": "sha256-stable", "source": source(sha)}
+
+
+def step_run_script(workflow: str, step_name: str) -> str:
+    """The ``run:`` block of one named step, dedented so bash can execute it as written."""
+    lines = workflow.splitlines()
+    start = lines.index(f"      - name: {step_name}")
+    run = next(i for i in range(start + 1, len(lines)) if lines[i].strip() == "run: |")
+    indent = len(lines[run]) - len(lines[run].lstrip())
+    body = []
+    for line in lines[run + 1 :]:
+        if line.strip() and len(line) - len(line.lstrip()) <= indent:
+            break
+        body.append(line)
+    return textwrap.dedent("\n".join(body)) + "\n"
+
+
+class MainGateFreshnessTests(unittest.TestCase):
+    """Runs the real freshness step of the verify workflow against fake git and python."""
+
+    def run_freshness_step(
+        self, kind: str, promotions: list[dict[str, object]], live_head: str = LIVE_HEAD
+    ) -> subprocess.CompletedProcess[str]:
+        script = step_run_script(VERIFY_WORKFLOW.read_text(encoding="utf-8"), FRESHNESS_STEP)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            bin_dir = tmp_path / "bin"
+            bin_dir.mkdir()
+            for name, body in (("git", FAKE_GIT), ("python", FAKE_PYTHON)):
+                tool = bin_dir / name
+                tool.write_text(body, encoding="utf-8")
+                tool.chmod(0o755)
+            classified = tmp_path / "classified.json"
+            classified.write_text(json.dumps({"kind": kind, "promotions": promotions}), encoding="utf-8")
+            env = {
+                **os.environ,
+                "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                "BEFORE": "a" * 40,
+                "AFTER": "b" * 40,
+                "FAKE_CLASSIFIED_JSON": str(classified),
+                "FAKE_LIVE_HEAD": live_head,
+            }
+            return subprocess.run(
+                ["bash", "-c", script], cwd=tmp_path, env=env, text=True, capture_output=True, check=False
+            )
+
+    def test_stale_beta_record_does_not_block_when_main_gate_is_current(self) -> None:
+        result = self.run_freshness_step("beta", [beta_promotion(beta_sha=OLD_HEAD, main_sha=LIVE_HEAD)])
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_freshness_passes_without_any_beta_record(self) -> None:
+        result = self.run_freshness_step("stable-maintenance", [stable_promotion(LIVE_HEAD)])
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_main_gate_behind_live_main_still_fails(self) -> None:
+        result = self.run_freshness_step("beta", [beta_promotion(beta_sha=LIVE_HEAD, main_sha=OLD_HEAD)])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"Registered {REPOSITORY} {REF} advanced", result.stderr)
+
+    def test_stale_stable_source_still_fails(self) -> None:
+        result = self.run_freshness_step("stable-maintenance", [stable_promotion(OLD_HEAD)])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"Registered {REPOSITORY} {REF} advanced", result.stderr)
+
+    def test_final_merge_collects_only_the_main_gate_source(self) -> None:
+        workflow = FINAL_WORKFLOW.read_text(encoding="utf-8")
+        match = re.search(r"sources=\"\$\(printf '%s' \"\$result\" \| jq -c '([^']+)'\)\"", workflow)
+        self.assertIsNotNone(match)
+        classified = {"kind": "beta", "promotions": [beta_promotion(beta_sha=OLD_HEAD, main_sha=LIVE_HEAD)]}
+        collected = subprocess.run(
+            ["jq", "-c", match.group(1)], input=json.dumps(classified), text=True, capture_output=True, check=True
+        )
+        self.assertEqual(json.loads(collected.stdout), [source(LIVE_HEAD)])
 
 
 if __name__ == "__main__":

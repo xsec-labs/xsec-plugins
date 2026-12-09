@@ -64,11 +64,12 @@ jobs:
             exit 0
           fi
           result="$(python scripts/verify_merged_stable_promotion.py --root . --before "$BEFORE" --after "$AFTER" --classify)"
+          # Only the main gate source is checked: Beta records are retired, so no
+          # Beta ref (including one that is an older main commit) gates freshness.
           while IFS= read -r source; do
             repository="$(printf '%s' "$source" | jq -er .repository)"
             ref="$(printf '%s' "$source" | jq -er .ref)"
             expected_sha="$(printf '%s' "$source" | jq -er .sha)"
-            role="$(printf '%s' "$source" | jq -er .role)"
             actual_sha="$(env -u GIT_CONFIG -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS \
               -u GIT_SSL_NO_VERIFY -u GIT_HTTP_PROXY -u HTTP_PROXY -u http_proxy \
               -u HTTPS_PROXY -u https_proxy -u GIT_EXEC_PATH \
@@ -86,13 +87,8 @@ jobs:
               echo "Anonymous source-head lookup is unavailable for ${repository}; defer private-source proof to the final gate."
               continue
             fi
-            if [ "$actual_sha" != "$expected_sha" ]; then
-              # Main must be the live head. A Beta source only has to contain
-              # the registered commit: the helper fetches the head it just read
-              # and checks that the registered commit is an ancestor of it.
-              if [ "$role" != "beta" ] || ! python scripts/verify_source_ancestry.py "https://github.com/${repository}.git" "$ref" "$actual_sha" "$expected_sha"; then
-                echo "Registered ${repository} ${ref} advanced; regenerate/sign and re-review this Factory PR." >&2
-                exit 1
-              fi
-            fi
-          done < <(printf '%s' "$result" | jq -rc '.promotions[] | select(.source != null) | (if .main_source then .source + {role: "beta"} else .source + {role: "main"} end), ((.main_source // empty) + {role: "main"})')
+            [ "$actual_sha" = "$expected_sha" ] || {
+              echo "Registered ${repository} ${ref} advanced; regenerate/sign and re-review this Factory PR." >&2
+              exit 1
+            }
+          done < <(printf '%s' "$result" | jq -rc '.promotions[] | select(.source != null) | (.main_source // .source)')
