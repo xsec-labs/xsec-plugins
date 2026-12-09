@@ -211,11 +211,26 @@ class FactoryFinalCandidateGateWorkflowTests(unittest.TestCase):
         workflow = FINAL_WORKFLOW.read_text(encoding="utf-8")
         freshness = (ROOT / ".github" / "workflows" / "verify-generated-marketplace-publication.yml").read_text(encoding="utf-8")
 
-        # Beta provenance alone is insufficient: each generated Beta candidate
-        # binds the compared source-main head, and both unprotected early gate
-        # and protected finalizer read it as an independently exact source ref.
-        self.assertIn("(.main_source // empty)", workflow)
-        self.assertIn("(.main_source // empty)", freshness)
+        # Every registered source is rechecked under one of two rules. A source
+        # that comes with main_source is the Beta source (role "beta"): it only
+        # has to be an ancestor of its live head, which
+        # scripts/verify_source_ancestry.py proves. main_source and every other
+        # source (role "main") must equal the live head. The final gates hand the
+        # read-only Source App header to the helper through the environment;
+        # the PR-stage gate has no secret and stays anonymous.
+        for text in (workflow, freshness):
+            self.assertIn('(if .main_source then .source + {role: "beta"} else .source + {role: "main"} end)', text)
+            self.assertIn('((.main_source // empty) + {role: "main"})', text)
+            self.assertNotIn("| .source, (.main_source // empty)", text)
+            self.assertIn("jq -er .role", text)
+            self.assertIn('if [ "$actual_sha" != "$expected_sha" ]; then', text)
+            self.assertIn('[ "$role" != "beta" ]', text)
+            self.assertIn("python scripts/verify_source_ancestry.py", text)
+        self.assertEqual(
+            workflow.count('SOURCE_GIT_AUTH_HEADER="$token_header" python scripts/verify_source_ancestry.py'),
+            3,
+        )
+        self.assertNotIn("SOURCE_GIT_AUTH_HEADER", freshness)
 
     def test_finalizer_requires_the_exact_pr_source_gate(self) -> None:
         workflow = FINAL_WORKFLOW.read_text(encoding="utf-8")
