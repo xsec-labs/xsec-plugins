@@ -64,6 +64,8 @@ jobs:
             exit 0
           fi
           result="$(python scripts/verify_merged_stable_promotion.py --root . --before "$BEFORE" --after "$AFTER" --classify)"
+          # Only the main gate source is checked: Beta records are retired, so no
+          # Beta ref (including one that is an older main commit) gates freshness.
           while IFS= read -r source; do
             repository="$(printf '%s' "$source" | jq -er .repository)"
             ref="$(printf '%s' "$source" | jq -er .ref)"
@@ -89,4 +91,4 @@ jobs:
               echo "Registered ${repository} ${ref} advanced; regenerate/sign and re-review this Factory PR." >&2
               exit 1
             }
-          done < <(printf '%s' "$result" | jq -rc '.promotions[] | select(.source != null) | .source, (.main_source // empty)')
+          done < <(printf '%s' "$result" | jq -rc '.promotions[] | select(.source != null) | (.main_source // .source)')
