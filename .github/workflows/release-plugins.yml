@@ -109,12 +109,22 @@ jobs:
               | jq -r '[.[][] | select(.head.ref | startswith("xsec-marketplace/"))] | length'
           }
 
+          # Annotates every generated Marketplace PR that is still open, so a timed-out
+          # wait names the PR that blocks publication.
+          report_open_factory_prs() {
+            gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=main&per_page=100" \
+              | jq -r '.[][] | select(.head.ref | startswith("xsec-marketplace/")) | "::error::Generated Marketplace PR #\(.number) (branch \(.head.ref)) is still open and blocks publication."'
+          }
+
           # A generated Marketplace PR still in flight must merge (or be closed)
           # before another publication signs: publish.yml refuses to run beside it.
           wait_for_idle_factory() {
             local waited=0
             while [ "$(open_factory_prs)" != "0" ]; do
-              [ "$waited" -lt 3600 ] || return 1
+              if [ "$waited" -ge 3600 ]; then
+                report_open_factory_prs
+                return 1
+              fi
               sleep 60
               waited=$((waited + 60))
             done
