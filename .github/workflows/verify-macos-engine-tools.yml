@@ -1,0 +1,79 @@
+name: Verify macOS engine tool install (throwaway)
+
+on:
+  push:
+    branches: [claude/verify-macos-engine-tools]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            shell: bash
+          - runner: macos-15
+            shell: bash
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Show the runner architecture
+        shell: bash
+        run: |
+          uname -m
+          sw_vers -productVersion
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install macOS engine build tools
+        if: ${{ matrix.shell == 'bash' && startsWith(matrix.runner, 'macos-') }}
+        shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          set -euo pipefail
+          # Do not brew-install meson: its formula pulls in python@3.15, openssl@4
+          # and cmake. macos-15-intel builds those from source, and the Python
+          # link step then fails. The pinned pip builds go into the setup-python
+          # 3.13 interpreter, which is first on PATH.
+          python -m pip install meson==1.12.1 ninja==1.13.2
+          # macOS runner images already ship pkgconf, so brew runs only as a fallback.
+          if ! command -v pkg-config >/dev/null 2>&1; then
+            brew install pkgconf
+          fi
+          [ "$(meson --version)" = "1.12.1" ]
+          [ "$(ninja --version)" = "1.13.2" ]
+          command -v pkg-config
+      - name: Smoke-test meson, ninja and pkg-config the way the engine build calls them
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/meson-smoke"
+          prefix="$work/prefix"
+          mkdir -p "$work/src" "$prefix/lib/pkgconfig"
+          cat > "$prefix/lib/pkgconfig/xsec-smoke.pc" <<'PCEOF'
+          Name: xsec-smoke
+          Description: pkg-config discovery smoke test
+          Version: 1.2.3
+          Cflags: -DXSEC_SMOKE=1
+          PCEOF
+          cat > "$work/src/meson.build" <<'MESONEOF'
+          project('xsec-smoke', 'c')
+          dep = dependency('xsec-smoke', version: '>=1.0')
+          executable('smoke', 'main.c', dependencies: dep, install: true)
+          MESONEOF
+          cat > "$work/src/main.c" <<'CEOF'
+          #include <stdio.h>
+          int main(void) {
+            puts("xsec-smoke ok");
+            return XSEC_SMOKE == 1 ? 0 : 1;
+          }
+          CEOF
+          PKG_CONFIG_PATH="$prefix/lib/pkgconfig" meson setup "$work/build" "$work/src" --prefix="$work/install"
+          meson compile -C "$work/build"
+          meson install -C "$work/build"
+          "$work/install/bin/smoke"
+          command -v python meson ninja pkg-config
