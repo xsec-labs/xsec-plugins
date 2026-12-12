@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { AssetDiscoveryApi } from "./host";
 import type { CollectionRun, CollectorSettings, ExecutionDefaults } from "./types";
 import { collectionBucket } from "./utils";
