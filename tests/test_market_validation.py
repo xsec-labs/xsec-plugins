@@ -144,15 +144,23 @@ def assert_asset_settings_isolation(case: unittest.TestCase, source: str, dashbo
         case.assertIn("setRunsError(", source)
         case.assertIn("setSettings(await api.settings())", source)
         case.assertIn("setSettingsError(", source)
-        case.assertIn("Promise.all([runs.loadRuns(),setup.loadDefaults(),setup.loadSettings()])", source)
+        case.assertRegex(
+            source,
+            r"Promise\.all\(\[\s*runs\.loadRuns\(\)\s*,\s*setup\.loadDefaults\(\)\s*,\s*setup\.loadSettings\(\)\s*\]\)",
+        )
         case.assertNotIn("setRuns([])", source)
-        case.assertIn('provider==="fofa"?settings.fofaApiKeyConfigured', source)
+        case.assertRegex(source, r'provider\s*===\s*"fofa"\s*\?\s*settings\.fofaApiKeyConfigured')
         return
-    case.assertRegex(source, r'Promise\.resolve\(\)\.then\(\(?\(\)=>host\.request\("xsec\.asset-discovery\.settings\.get",\{\}\)')
+    case.assertRegex(source, r'Promise\.resolve\(\)\.then\(\(?\(\)\s*=>\s*host\.request\("xsec\.asset-discovery\.settings\.get"\s*,\s*\{\}\)')
     case.assertRegex(source, r'const\s*\[\s*runsData\s*,\s*assetsData\s*,\s*settings\s*\]\s*=\s*await\s+Promise\.all')
     case.assertRegex(source, r'if\s*\(\s*"error"\s*in\s*settings\s*\)')
-    case.assertRegex(source, r'renderRuns\(runsData\);renderAssets\(assetsData\);if\s*\(\s*"error"\s*in\s*settings\s*\)')
-    case.assertIn('const provider=settings.value?.provider==="fofa"?"fofa":"hunter";const missing=provider==="fofa"?!settings.value?.fofaApiKeyConfigured:!settings.value?.hunterApiKeyConfigured;', source)
+    case.assertRegex(source, r'renderRuns\(runsData\)\s*;\s*renderAssets\(assetsData\)\s*;\s*if\s*\(\s*"error"\s*in\s*settings\s*\)')
+    case.assertRegex(
+        source,
+        r'const\s+provider\s*=\s*settings\.value\?\.provider\s*===\s*"fofa"\s*\?\s*"fofa"\s*:\s*"hunter"\s*;\s*'
+        r'const\s+missing\s*=\s*provider\s*===\s*"fofa"\s*\?\s*!\s*settings\.value\?\.fofaApiKeyConfigured'
+        r'\s*:\s*!\s*settings\.value\?\.hunterApiKeyConfigured\s*;',
+    )
 
 
 def frontend_section(case: unittest.TestCase, source: str, start: str, end: str) -> str:
@@ -1474,12 +1482,15 @@ class MarketplaceValidationTests(unittest.TestCase):
         # dedicated write and clear actions with password fields.
         self.assertIn('xsec.asset-discovery.credentials.set', asset_source)
         self.assertIn('xsec.asset-discovery.credentials.clear', asset_source)
-        if 'type:"password"' in asset_source:
+        # Minified bundles write `type:"password"`; esbuild output (asset-discovery
+        # 2.4.1 onward) writes `type: "password"`. Whitespace is not part of the
+        # contract, so both spellings take the same branch.
+        if re.search(r'type:\s*"password"', asset_source):
             self.assertIn("await api.saveCredential", asset_source)
             self.assertIn("await api.clearCredential", asset_source)
         else:
-            self.assertIn('type="password"', asset_source)
-            self.assertIn("await load(true);note(", asset_source)
+            self.assertRegex(asset_source, r'type\s*=\s*"password"')
+            self.assertRegex(asset_source, r"await\s+load\(true\);\s*note\(")
         asset_manifest = json.loads(
             (snapshot_dir(ROOT, "com.xsec.asset-discovery") / "plugin.json").read_text(encoding="utf-8")
         )
