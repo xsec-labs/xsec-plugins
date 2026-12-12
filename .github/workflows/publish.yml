@@ -348,7 +348,23 @@ jobs:
           node-version: 22.23.2
       - name: Install macOS engine build tools
         if: ${{ matrix.shell == 'bash' && startsWith(matrix.runner, 'macos-') }}
-        run: brew install meson ninja pkg-config
+        shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          set -euo pipefail
+          # Do not brew-install meson: its formula pulls in python@3.15, openssl@4
+          # and cmake. macos-15-intel builds those from source, and the Python
+          # link step then fails. The pinned pip builds go into the setup-python
+          # 3.13 interpreter, which is first on PATH.
+          python -m pip install meson==1.12.1 ninja==1.13.2
+          # macOS runner images already ship pkgconf, so brew runs only as a fallback.
+          if ! command -v pkg-config >/dev/null 2>&1; then
+            brew install pkgconf
+          fi
+          [ "$(meson --version)" = "1.12.1" ]
+          [ "$(ninja --version)" = "1.13.2" ]
+          command -v pkg-config
       - name: Install Linux engine build tools
         if: ${{ matrix.shell == 'bash' && matrix.runner == 'ubuntu-24.04' }}
         run: |
