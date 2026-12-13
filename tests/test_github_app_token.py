@@ -109,6 +109,11 @@ class FakeGitHub:
         authorization = next((value for key, value in headers.items() if key.lower() == "authorization"), "")
         path = url[len(self.base):]
         if method == "GET" and path == f"/orgs/{OWNER}/installation":
+            # Run 49129791291 got 404 from this endpoint for the xsec-labs App, so the fake refuses it.
+            if not self._valid_app_jwt(authorization):
+                return rejected()
+            return 404, json_bytes({"message": "Not Found"})
+        if method == "GET" and path == f"/repos/{OWNER}/{REPO}/installation":
             if not self._valid_app_jwt(authorization):
                 return rejected()
             if not self.installed:
@@ -201,6 +206,12 @@ class MintTests(unittest.TestCase):
         self.assertEqual(self.github.tokens[token]["permissions"], {"contents": "read"})
         self.assertEqual(self.github.tokens[token]["repositories"], [REPO])
 
+    def test_mint_uses_the_repository_installation_while_the_organization_endpoint_is_404(self) -> None:
+        token = self.mint().token
+        self.assertEqual(self.lookup(token), 200)
+        self.assertIn(("GET", f"{API}/repos/{OWNER}/{REPO}/installation"), self.github.requests)
+        self.assertNotIn(("GET", f"{API}/orgs/{OWNER}/installation"), self.github.requests)
+
     def test_queue_longer_than_an_hour_gets_a_new_token_for_each_plugin(self) -> None:
         start = self.clock()
         statuses, tokens = [], []
@@ -249,8 +260,12 @@ class MintTests(unittest.TestCase):
 
     def test_github_refusal_is_reported_without_a_token(self) -> None:
         self.github.installed = False
-        with self.assertRaisesRegex(helper.AppTokenError, r"GET .* failed: HTTP 404: Not Found"):
+        with self.assertRaisesRegex(
+            helper.AppTokenError,
+            r"GET https://api\.github\.com/repos/xsec-labs/xSecDesktop/installation failed: HTTP 404: Not Found",
+        ):
             self.mint()
+        self.assertFalse(any(method == "POST" for method, _url in self.github.requests))
 
     def test_app_jwt_is_signed_with_the_app_key_and_fits_github_limits(self) -> None:
         now = 1_800_000_000

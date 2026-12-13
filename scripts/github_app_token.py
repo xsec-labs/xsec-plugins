@@ -152,8 +152,9 @@ def mint_installation_token(
 ) -> InstallationToken:
     """Mint a token for ``repositories`` of the organization ``owner``, limited to ``permissions``.
 
-    Only read permissions are accepted. The caller should revoke the token with
-    ``DELETE /installation/token`` once it has used it.
+    The App installation is found through the first repository. Only read permissions are
+    accepted. The caller should revoke the token with ``DELETE /installation/token`` once it
+    has used it.
     """
 
     if not APP_ID_PATTERN.fullmatch(app_id):
@@ -166,10 +167,17 @@ def mint_installation_token(
         raise AppTokenError("this helper mints read-only tokens: every permission must be 'read'.")
 
     app_headers = _headers(f"Bearer {app_jwt(app_id, private_key_pem, int(clock()))}")
-    installation = _call(transport, "GET", f"{api_url}/orgs/{owner}/installation", app_headers)
+    # The organization endpoint answered 404 for this App in run 49129791291, so the
+    # installation is found through a repository instead. actions/create-github-app-token
+    # does the same when a repository is named. The token request below fails if that
+    # installation does not cover every repository in the list.
+    repository = repositories[0]
+    installation = _call(
+        transport, "GET", f"{api_url}/repos/{owner}/{repository}/installation", app_headers
+    )
     installation_id = installation.get("id")
     if not isinstance(installation_id, int):
-        raise AppTokenError(f"GitHub reported no installation for {owner}.")
+        raise AppTokenError(f"GitHub reported no installation for {owner}/{repository}.")
     issued = _call(
         transport,
         "POST",
