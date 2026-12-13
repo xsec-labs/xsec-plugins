@@ -34,8 +34,10 @@ test("attack-path frontend exposes the reviewed attack-path and subagent contrac
   const attackPath = await manifest("com.xsec.attack-path");
   const methods = attackPath.extensions["com.xsec.desktop"].frontendApi.methods;
   assert.equal(typeof module.activate, "function");
-  assert.match(source, /function layoutTreeNodes\(/);
-  assert.match(source, /function graphModel\(/);
+  // The 2.1.0 snapshot exposes layoutTreeNodes and graphModel; 2.2.4 replaced them with the exported layoutGraph and buildGraph.
+  const usesLegacyLayoutNames = attackPath.version === "2.1.0";
+  assert.match(source, usesLegacyLayoutNames ? /function layoutTreeNodes\(/ : /(?:export\s+)?function layoutGraph\(/);
+  assert.match(source, usesLegacyLayoutNames ? /function graphModel\(/ : /(?:export\s+)?function buildGraph\(/);
   assert.match(source, /xsec\.attack-path\.tree\.list/);
   assert.match(source, /xsec\.attack-path\.subagents\.list/);
   assert.match(source, /xsec\.workspace\.tool\.open/);
