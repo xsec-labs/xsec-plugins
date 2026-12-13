@@ -49,11 +49,27 @@
           "sha256": "6d76a0cd2c311911221ae559838866d7cfc46f90d88b5c6e5456ccc542bbfd9c"
         }
       ]
+    },
+    {
+      "releaseId": "sha256-075737fdab7f1823cffff1020e9cb8ac823391e8878f53bc08b80aecda03ed08",
+      "version": "2.1.2",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^1.2.0"
+      },
+      "artifacts": [
+        {
+          "os": "any",
+          "arch": "any",
+          "url": "artifacts/com.xsec.workspace.conversation-tree-2.1.2-sha256-364ce37dbb9f4767-any-any.xsec-plugin",
+          "sha256": "364ce37dbb9f4767ba6ba3caba5f24a71558f03e84935abc174eb932ead6fc6d"
+        }
+      ]
     }
   ],
   "channels": {
     "beta": {
-      "releaseId": "sha256-a8d306978ba0a56be240380425207dbb8c977e22d8d06bd7f877ba363bda7b5b"
+      "releaseId": "sha256-075737fdab7f1823cffff1020e9cb8ac823391e8878f53bc08b80aecda03ed08"
     },
     "stable": null
   }
