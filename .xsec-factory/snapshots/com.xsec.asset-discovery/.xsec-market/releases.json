@@ -174,7 +174,6 @@
           "repository": "xsec-labs/xSecDesktop",
           "revision": "ea74ad94b32f98b946851626ee2496b5f98c5786"
         },
-        "targetMatrixVersion": 2,
         "targets": [
           {
             "rustTarget": "aarch64-apple-darwin",
@@ -200,13 +199,81 @@
             "arch": "x86_64",
             "sha256": "6eb8528b9cbc8b3aa7c0593ba5a656c176a4de3b4c0ed913d0fe4cdd751bd486"
           }
+        ],
+        "targetMatrixVersion": 2
+      }
+    },
+    {
+      "releaseId": "sha256-547f19321fe6251978816dd6bd1ef45228c809d5823a4b7e4f655ad143933b62",
+      "version": "2.4.1",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^1.2.0"
+      },
+      "artifacts": [
+        {
+          "os": "macos",
+          "arch": "aarch64",
+          "url": "artifacts/com.xsec.asset-discovery-2.4.1-sha256-eb1be0f2a8fad3ab-macos-aarch64.xsec-plugin",
+          "sha256": "eb1be0f2a8fad3aba6c5bd50478030534839ff0140539ffbea79b684b2fcf335"
+        },
+        {
+          "os": "macos",
+          "arch": "x86_64",
+          "url": "artifacts/com.xsec.asset-discovery-2.4.1-sha256-45babad64565a039-macos-x86_64.xsec-plugin",
+          "sha256": "45babad64565a039b533014c5f675187bb30a7184dc2df8e35d1123e91fcb044"
+        },
+        {
+          "os": "linux",
+          "arch": "x86_64",
+          "url": "artifacts/com.xsec.asset-discovery-2.4.1-sha256-7b06a871b87a8798-linux-x86_64.xsec-plugin",
+          "sha256": "7b06a871b87a8798e57a1e2b43015f2307f7d2d8fbd0f38cba8259a53540fd36"
+        },
+        {
+          "os": "windows",
+          "arch": "x86_64",
+          "url": "artifacts/com.xsec.asset-discovery-2.4.1-sha256-4a788d9f869d32bc-windows-x86_64.xsec-plugin",
+          "sha256": "4a788d9f869d32bcae1ed9da42a454781ed3a8746288833de55148658070f0a3"
+        }
+      ],
+      "nativeSidecarProvenance": {
+        "source": {
+          "repository": "xsec-labs/xSecDesktop",
+          "revision": "fa33e271c8ae02548c414d7365d2b058f4a686eb"
+        },
+        "targetMatrixVersion": 2,
+        "targets": [
+          {
+            "rustTarget": "aarch64-apple-darwin",
+            "os": "macos",
+            "arch": "aarch64",
+            "sha256": "223f5014753003ff21808e89fb022a90a179baced98afcfe7216ae128fc7168d"
+          },
+          {
+            "rustTarget": "x86_64-apple-darwin",
+            "os": "macos",
+            "arch": "x86_64",
+            "sha256": "6eaed8976cc66f275f752c4b11a34f9f92139e68f2993c56f373a7e87149b74a"
+          },
+          {
+            "rustTarget": "x86_64-unknown-linux-gnu",
+            "os": "linux",
+            "arch": "x86_64",
+            "sha256": "cd03cf0fb5fe7141009b1feee315de8acd0d1e51d332ed272aa0ab558c08922a"
+          },
+          {
+            "rustTarget": "x86_64-pc-windows-msvc",
+            "os": "windows",
+            "arch": "x86_64",
+            "sha256": "0fd3dbbe62f3bc3a8dac1ebbaa906946cf6684dfbf0fabe603aae132dbc94d30"
+          }
         ]
       }
     }
   ],
   "channels": {
     "beta": {
-      "releaseId": "sha256-a242e1bff953598efadc615d33023fb1809980492bc458a12c638bb295f7fb7f"
+      "releaseId": "sha256-547f19321fe6251978816dd6bd1ef45228c809d5823a4b7e4f655ad143933b62"
     },
     "stable": null
   }
