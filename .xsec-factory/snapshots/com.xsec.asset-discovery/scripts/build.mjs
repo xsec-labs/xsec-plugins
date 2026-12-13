@@ -7,13 +7,13 @@ const pluginRoot = new URL("../", import.meta.url);
 const frontendOutput = new URL("com.xsec.desktop/frontend/index.js", pluginRoot);
 
 function addExplicitActivatorExport(source) {
-  const functionMarker = "function activate(host){";
-  const exportMarker = "export{activate};";
-  const parts = source.split(functionMarker);
-  if (parts.length !== 2 || !parts[1].endsWith(exportMarker + "\n")) {
+  // esbuild 把入口导出收成文件末尾的 export 子句；check-artifact 要求源码里直接写出 export function activate(host)。
+  const trailingExport = /\nexport \{\n  activate\n\};\n*$/;
+  const declaration = /^function activate\(host\) \{$/m;
+  if (!trailingExport.test(source) || !declaration.test(source)) {
     throw new Error("Expected the generated frontend activator export");
   }
-  return `${parts[0]}export function activate(host) {${parts[1].slice(0, -exportMarker.length - 1).trimEnd()}\n`;
+  return source.replace(trailingExport, "\n").replace(declaration, "export function activate(host) {");
 }
 
 const result = await build({
@@ -24,33 +24,34 @@ const result = await build({
   format: "esm",
   target: ["es2022"],
   jsx: "automatic",
-  loader: { ".css": "text" },
+  jsxImportSource: "preact",
   define: { "process.env.NODE_ENV": '"production"' },
   minifyIdentifiers: false,
   minifySyntax: false,
-  minifyWhitespace: true,
+  minifyWhitespace: false,
   legalComments: "none",
   metafile: true,
   banner: { js: "/*! Third-party licenses: ../THIRD_PARTY_NOTICES.txt */" },
 });
 
+// 包根目录取最后一个 node_modules/ 之后的第一段（scope 包取两段）。preact 的 jsx-runtime/ 子目录自带一个
+// package.json（name 为 jsx-runtime），若从文件向上找会把它当成独立依赖，而它没有许可证文件。
+function packageRootOf(input) {
+  const marker = "node_modules/";
+  const index = input.lastIndexOf(marker);
+  if (index < 0) throw new Error("Cannot identify a bundled dependency: " + input);
+  const segments = input.slice(index + marker.length).split("/");
+  const nameSegments = segments[0].startsWith("@") ? 2 : 1;
+  return resolve(pluginRoot.pathname, input.slice(0, index + marker.length), ...segments.slice(0, nameSegments));
+}
+
 const packages = new Map();
 for (const input of Object.keys(result.metafile.inputs)) {
   if (!input.includes("node_modules/")) continue;
-  let directory = dirname(resolve(pluginRoot.pathname, input));
-  while (true) {
-    const metadataPath = join(directory, "package.json");
-    if (existsSync(metadataPath)) {
-      const metadata = JSON.parse(await readFile(metadataPath, "utf8"));
-      if (typeof metadata.name === "string" && typeof metadata.version === "string") {
-        packages.set(metadata.name + "@" + metadata.version, directory);
-        break;
-      }
-    }
-    const parent = dirname(directory);
-    if (parent === directory) throw new Error("Cannot identify a bundled dependency: " + input);
-    directory = parent;
-  }
+  const directory = packageRootOf(input);
+  const metadata = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
+  if (typeof metadata.name !== "string" || typeof metadata.version !== "string") throw new Error("Cannot identify a bundled dependency: " + input);
+  packages.set(metadata.name + "@" + metadata.version, directory);
 }
 for (const output of Object.values(result.metafile.outputs)) {
   if (output.imports.some(entry => entry.external)) throw new Error("Plugin frontend contains an external module import");
