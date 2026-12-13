@@ -1,18 +1,19 @@
-// 颜色只用 Desktop 推送给插件的 --xsec-* 变量（window-background、content-surface、bg-subtle、bg-hover、
-// text-primary、text-secondary、text-accent、border-default、border-subtle、status-error、status-success、
-// status-warning、radius-md、radius-lg、space-3、space-4）；宿主没有提供时用下面的默认值，
-// 默认值取自 Desktop 的亮、暗两套 token，并跟随系统外观。其余颜色都由这些变量推出。
+// 颜色只用 Desktop 推送给插件的 --xsec-* 变量（content-surface、bg-subtle、bg-hover、text-primary、
+// text-secondary、border-subtle、accent、text-accent、status-error、status-success、
+// status-warning、radius-md、radius-lg）。文字和焦点环只用 accent，text-accent 只做实心填充。宿主没有提供时
+// 用下面的默认值，默认值取自 Desktop 的亮、暗两套 token，并跟随系统外观。其余颜色都由这些变量推出；
+// color-mix() 只出现在 @supports 里，旧 WebView 用实心 token。
 const CSS=`
 :root {
   --d-canvas: #f7f7f8; --d-surface: #ffffff; --d-subtle: #f0f0f2; --d-hover: #eaeaed;
   --d-text: #18181b; --d-muted: #62626b; --d-border: #dcdce1; --d-accent: #0169cc;
-  --d-danger: #b42318; --d-success: #187344; --d-warning: #8a5700;
+  --d-danger: #b42318; --d-success: #187344; --d-warning: #8a5700; --d-hair: #e8e8eb;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --d-canvas: #111113; --d-surface: #19191c; --d-subtle: #232327; --d-hover: #2d2d33;
     --d-text: #f4f4f5; --d-muted: #a1a1aa; --d-border: #35353c; --d-accent: #0169cc;
-    --d-danger: #ff938a; --d-success: #7ad6a0; --d-warning: #e9bd70;
+    --d-danger: #ff938a; --d-success: #7ad6a0; --d-warning: #e9bd70; --d-hair: #2c2c31;
   }
 }
 :root {
@@ -21,17 +22,16 @@ const CSS=`
   --ui-hover: var(--xsec-bg-hover, var(--d-hover));
   --ui-text: var(--xsec-text-primary, var(--d-text));
   --ui-muted: var(--xsec-text-secondary, var(--d-muted));
-  --ui-border: var(--xsec-border-default, var(--d-border));
-  --ui-accent: var(--xsec-text-accent, var(--d-accent));
+  --ui-accent: var(--xsec-accent, var(--d-accent));
+  --ui-fill: var(--xsec-text-accent, var(--d-accent));
   --ui-danger: var(--xsec-status-error, var(--d-danger));
   --ui-success: var(--xsec-status-success, var(--d-success));
   --ui-warning: var(--xsec-status-warning, var(--d-warning));
   --ui-radius: var(--xsec-radius-md, 8px);
   --ui-radius-panel: var(--xsec-radius-lg, 12px);
-  /* 强调色当文字用时向正文色靠拢；“中”级严重度取错误色与警告色之间的橙。 */
-  --ui-ink: color-mix(in srgb, var(--ui-accent) 64%, var(--ui-text));
-  --ui-orange: color-mix(in srgb, var(--ui-danger) 45%, var(--ui-warning));
-  --ui-hair: color-mix(in srgb, var(--ui-text) 10%, transparent);
+  --ui-hair: var(--xsec-border-subtle, var(--d-hair));
+  /* “中”级严重度先用警告色；支持 color-mix() 的 WebView 在下面的 @supports 里换成错误色与警告色的混合。 */
+  --ui-orange: var(--ui-warning);
   --ui-shadow: 0 8px 24px rgb(0 0 0 / 12%), 0 1px 2px rgb(0 0 0 / 8%);
   --ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
   --ui-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
@@ -46,16 +46,18 @@ const CSS=`
 html, body, [data-xsec-plugin-root] { min-width: 0; height: 100%; margin: 0; }
 button, input { font: inherit; color: inherit; }
 button { -webkit-tap-highlight-color: transparent; }
-:focus-visible { outline: 2px solid var(--ui-ink); outline-offset: 1px; }
-::selection { background: color-mix(in srgb, var(--ui-accent) 28%, transparent); }
-* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ui-muted) 40%, transparent) transparent; }
+:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
+* { scrollbar-width: thin; }
 svg { width: 16px; height: 16px; flex: none; }
 
 .app { display: flex; flex-direction: column; height: 100vh; min-height: 0; background: var(--ui-surface); }
 .bar { position: relative; display: flex; align-items: center; gap: 6px; flex: none; height: 44px; padding: 0 8px; }
+.head { display: flex; align-items: center; gap: 6px; flex: none; height: 36px; padding: 0 8px 0 12px; }
+.head .title { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 14px; font-weight: 600; line-height: 28px; text-overflow: ellipsis; white-space: nowrap; }
+.head-actions { display: flex; flex: none; align-items: center; gap: 2px; }
 .app.is-detail .bar { border-bottom: 1px solid var(--ui-hair); }
 .search { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 4px 0 8px; border-radius: var(--ui-radius); background: var(--ui-subtle); color: var(--ui-muted); }
-.search:focus-within { box-shadow: 0 0 0 1px var(--ui-ink); }
+.search:focus-within { box-shadow: 0 0 0 1px var(--ui-accent); }
 .search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--ui-text); }
 .search input::placeholder { color: var(--ui-muted); }
 .search input::-webkit-search-cancel-button { display: none; }
@@ -69,7 +71,9 @@ svg { width: 16px; height: 16px; flex: none; }
 .ib:hover:not(:disabled), .ib[aria-expanded=true] { background: var(--ui-hover); color: var(--ui-text); }
 .ib:disabled { cursor: not-allowed; opacity: .38; }
 .ib[aria-busy=true] svg { animation: spin .9s linear infinite; }
-.crumb { flex: 1; min-width: 0; overflow: hidden; color: var(--ui-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.crumb { display: flex; flex: 1; align-items: center; gap: 4px; min-width: 0; overflow: hidden; color: var(--ui-muted); font-size: 12px; white-space: nowrap; }
+.crumb-root, .crumb-sep { flex: none; }
+.crumb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cta { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 0; border-radius: var(--ui-radius); background: var(--ui-subtle); color: var(--ui-text); font-weight: 500; cursor: pointer; }
 .cta:hover { background: var(--ui-hover); }
 .menu { position: absolute; top: 38px; right: 8px; z-index: 6; display: grid; min-width: 168px; padding: 4px; border: 1px solid var(--ui-hair); border-radius: var(--ui-radius-panel); background: var(--ui-surface); box-shadow: var(--ui-shadow); }
@@ -77,7 +81,7 @@ svg { width: 16px; height: 16px; flex: none; }
 .menu button:hover { background: var(--ui-subtle); }
 .menu svg { color: var(--ui-muted); }
 .progress { position: relative; flex: none; height: 2px; overflow: hidden; }
-.progress::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 40%; background: linear-gradient(90deg, transparent, var(--ui-ink), transparent); animation: slide 1.2s var(--ui-ease) infinite; }
+.progress::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 40%; background: linear-gradient(90deg, transparent, var(--ui-fill), transparent); animation: slide 1.2s var(--ui-ease) infinite; }
 .chips { display: flex; flex: none; gap: 4px; padding: 0 8px 8px; overflow-x: auto; border-bottom: 1px solid var(--ui-hair); }
 .chip { flex: none; height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ui-muted); font-size: 12px; white-space: nowrap; cursor: pointer; }
 .chip:hover:not(.is-on) { color: var(--ui-text); }
@@ -94,11 +98,11 @@ svg { width: 16px; height: 16px; flex: none; }
 .item-hit:focus-visible { outline-offset: -2px; }
 .item.is-static .item-hit { display: none; }
 .item > :not(.item-hit) { position: relative; pointer-events: none; }
-.sev { grid-row: 1 / 3; align-self: start; display: grid; place-items: center; width: 22px; height: 20px; margin-top: 1px; border-radius: 5px; color: var(--t); background: color-mix(in srgb, var(--t) 14%, var(--ui-surface)); font-size: 11px; font-weight: 600; }
+.sev { grid-row: 1 / 3; align-self: start; display: grid; place-items: center; width: 22px; height: 20px; margin-top: 1px; border-radius: 5px; color: var(--t); background: var(--ui-subtle); font-size: 11px; font-weight: 600; }
 .sev.c { --t: var(--ui-danger); background: var(--ui-danger); color: var(--ui-surface); }
 .sev.h { --t: var(--ui-danger); }
 .sev.m { --t: var(--ui-orange); }
-.sev.l { --t: var(--ui-ink); }
+.sev.l { --t: var(--ui-accent); }
 .sev.k { background: none; color: var(--ui-muted); }
 .t { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .d { grid-column: 2 / 4; overflow: hidden; color: var(--ui-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
@@ -114,7 +118,7 @@ svg { width: 16px; height: 16px; flex: none; }
 @media (hover: none) { .item:not(.is-static) .time { visibility: hidden; } .act { visibility: visible; } }
 [data-tip]:hover::after, [data-tip]:focus-visible::after { content: attr(data-tip); position: absolute; top: 50%; right: calc(100% + 6px); z-index: 4; transform: translateY(-50%); padding: 3px 8px; border-radius: 6px; background: var(--ui-text); color: var(--ui-surface); font-size: 12px; font-weight: 400; white-space: nowrap; pointer-events: none; }
 
-.err { flex: none; margin: 8px; border: 1px solid color-mix(in srgb, var(--ui-danger) 32%, transparent); border-radius: var(--ui-radius); background: color-mix(in srgb, var(--ui-danger) 8%, var(--ui-surface)); }
+.err { flex: none; margin: 8px; border: 1px solid var(--ui-hair); border-radius: var(--ui-radius); background: var(--ui-subtle); }
 .err-row { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 4px 0 10px; }
 .err-row svg { color: var(--ui-danger); }
 .err-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -137,15 +141,15 @@ svg { width: 16px; height: 16px; flex: none; }
 .body { flex: 1; min-height: 0; padding: 12px 14px 20px; overflow-y: auto; }
 .body h2 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 12px; color: var(--ui-muted); font-size: 12px; }
-.pill { height: 20px; padding: 0 7px; border-radius: 5px; background: color-mix(in srgb, var(--t) 14%, var(--ui-surface)); color: var(--t); font-size: 11px; font-weight: 600; line-height: 20px; --t: var(--ui-muted); }
+.pill { height: 20px; padding: 0 7px; border-radius: 5px; background: var(--ui-subtle); color: var(--t); font-size: 11px; font-weight: 600; line-height: 20px; --t: var(--ui-muted); }
 .pill.c { background: var(--ui-danger); color: var(--ui-surface); }
 .pill.h { --t: var(--ui-danger); }
 .pill.m { --t: var(--ui-orange); }
 .pill.ok { --t: var(--ui-success); }
 .pill.warn { --t: var(--ui-warning); }
-.pill.run, .pill.l { --t: var(--ui-ink); }
+.pill.run, .pill.l { --t: var(--ui-accent); }
 .pg { height: 4px; margin: 2px 0 10px; overflow: hidden; border-radius: 2px; background: var(--ui-subtle); }
-.pg i { display: block; height: 100%; background: var(--ui-ink); }
+.pg i { display: block; height: 100%; background: var(--ui-fill); }
 .kv { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 5px 10px; margin: 0; padding: 10px 0; border-top: 1px solid var(--ui-hair); }
 .kv dt { color: var(--ui-muted); font-size: 12px; line-height: 19px; }
 .kv dd { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -168,11 +172,21 @@ svg { width: 16px; height: 16px; flex: none; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 6px); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+@media (max-width: 560px) { .cta { width: 28px; padding: 0; justify-content: center; } .cta-label { display: none; } }
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  :root { --ui-orange: color-mix(in srgb, var(--ui-danger) 45%, var(--ui-warning)); }
+  ::selection { background: color-mix(in srgb, var(--ui-accent) 28%, transparent); }
+  * { scrollbar-color: color-mix(in srgb, var(--ui-muted) 40%, transparent) transparent; }
+  .sev { background: color-mix(in srgb, var(--t) 14%, var(--ui-surface)); }
+  .pill { background: color-mix(in srgb, var(--t) 14%, var(--ui-surface)); }
+  .err { border-color: color-mix(in srgb, var(--ui-danger) 32%, transparent); background: color-mix(in srgb, var(--ui-danger) 8%, var(--ui-surface)); }
+}
 `;
 
 const KIND_LABEL={finding:"正式漏洞",evidence:"原始证据",report:"报告","shared-finding":"共享发现","passive-finding":"被动线索","task-conclusion":"任务结论"};
 const CHIP_LABEL={finding:"漏洞",evidence:"证据",report:"报告","shared-finding":"共享发现","passive-finding":"被动线索","task-conclusion":"任务结论"};
 const CRUMB={finding:"漏洞",evidence:"证据",report:"报告","shared-finding":"共享发现","passive-finding":"被动线索","task-conclusion":"任务结论",task:"任务"};
+const TOOL_TITLE={"project-outcomes":"项目成果","finding-detail":"漏洞详情","report-detail":"报告详情","task-detail":"任务详情","evidence-detail":"证据详情"};
 const KIND_ICON={finding:"warn",evidence:"file",report:"report","shared-finding":"warn","passive-finding":"warn","task-conclusion":"check"};
 const SOURCE={finding:"finding-detail",evidence:"evidence-detail",report:"report-detail","task-conclusion":"task-detail"};
 const FIELD={description:"说明",impact:"影响",reproduction_steps:"复现步骤",remediation:"修复建议",confidence:"置信度",endpoint:"端点",parameter:"参数",executive_summary:"执行摘要",scope:"范围",methodology:"方法",limitations:"限制",conclusion:"结论",filename:"文件名",kind:"类别",content_type:"内容类型",sha256:"SHA256",assignment_id:"任务",run_id:"运行",finding_id:"漏洞 ID",report_id:"报告 ID"};
@@ -355,7 +369,7 @@ function clearFilters(state){state.query="";state.kind="all";if(state.nodes.inpu
 
 function buildListShell(state){
   const app=state.nodes.app;app.className="app";app.replaceChildren();closeMenu(state);
-  const bar=el("div","bar"),search=el("label","search"),input=document.createElement("input"),clear=iconButton("","x","清除搜索",()=>{state.query="";input.value="";clear.hidden=true;loadOutcomes(state,{counts:true});input.focus()}),seg=el("div","seg");
+  const head=el("div","head"),tools=el("div","head-actions"),bar=el("div","bar"),search=el("label","search"),input=document.createElement("input"),clear=iconButton("","x","清除搜索",()=>{state.query="";input.value="";clear.hidden=true;loadOutcomes(state,{counts:true});input.focus()}),seg=el("div","seg");
   input.type="search";input.placeholder="搜索成果";input.setAttribute("aria-label","搜索成果标题、摘要或来源");input.value=state.query;clear.hidden=!state.query;clear.firstChild.style.cssText="width:12px;height:12px";
   input.addEventListener("input",()=>{state.query=input.value;clear.hidden=!input.value;scheduleSearch(state)});
   search.append(icon("search"),input,clear);
@@ -363,10 +377,11 @@ function buildListShell(state){
   for(const[value,label]of[["project","项目"],["assignment","当前任务"]]){const item=button("",label,()=>{setScope(state,value);for(const node of seg.children)node.setAttribute("aria-pressed",String(node===item))});item.disabled=value==="assignment"&&!state.context.assignmentId;item.setAttribute("aria-pressed",String(state.scope===value));seg.append(item)}
   const refresh=iconButton("","refresh","刷新项目成果",()=>{if(state.loading)stopLoading(state);else loadOutcomes(state,{counts:true})});
   bar.append(search,seg);
-  if(state.context.canAdd)bar.append(iconButton("","at","引用全部项目成果到对话",()=>addReference(state,"collection"),"引用全部成果"));
-  bar.append(refresh);
+  if(state.context.canAdd)tools.append(iconButton("","at","引用全部项目成果到对话",()=>addReference(state,"collection"),"引用全部成果"));
+  tools.append(refresh);
+  head.append(el("h1","title","项目成果"),tools);
   state.nodes.input=input;state.nodes.refresh=refresh;state.nodes.progress=el("div","progress");state.nodes.chips=el("div","chips");state.nodes.err=el("div","");state.nodes.list=el("div","list-wrap");state.nodes.foot=el("div","");
-  app.append(bar,state.nodes.progress,state.nodes.chips,state.nodes.err,state.nodes.list,state.nodes.foot);
+  app.append(head,bar,state.nodes.progress,state.nodes.chips,state.nodes.err,state.nodes.list,state.nodes.foot);
 }
 function renderChips(state){
   const filtered=state.kind!=="all"||state.query.trim(),node=state.nodes.chips;
@@ -442,8 +457,9 @@ function detailCrumb(state){
   const spec=state.spec,detail=state.detail;let name=spec.crumb;
   if(spec.type==="outcome"&&detail?.kind)name=CRUMB[detail.kind]??name;
   if(spec.type==="task")name="任务";if(spec.type==="evidenceList")name="证据";
-  return "项目成果 / "+name;
+  return name;
 }
+function crumbNode(name){const node=el("span","crumb"),root=el("span","crumb-root","项目成果"),sep=el("span","crumb-sep","/"),label=el("span","crumb-name",name);node.append(root,sep,label);return node}
 function menuItems(state){
   const spec=state.spec,detail=state.detail,list=[];
   if(spec.type!=="outcome"||!detail)return list;
@@ -466,8 +482,8 @@ function renderDetail(state){
   app.className="app is-detail";app.replaceChildren();
   const bar=el("div","bar");
   if(spec.back){const back=iconButton("","back","返回项目成果",spec.back);bar.append(back)}
-  bar.append(el("span","crumb",detailCrumb(state)));
-  if(ready&&spec.type==="outcome"&&spec.referenceable&&state.context.canAdd){const cta=button("cta","",()=>addReference(state,"outcome",detail.outcome_id));cta.append(icon("at"),"引用到对话");bar.append(cta)}
+  bar.append(crumbNode(detailCrumb(state)));
+  if(ready&&spec.type==="outcome"&&spec.referenceable&&state.context.canAdd){const cta=button("cta","",()=>addReference(state,"outcome",detail.outcome_id));cta.setAttribute("aria-label","引用到对话");cta.title="引用到对话";cta.append(icon("at"),el("span","cta-label","引用到对话"));bar.append(cta)}
   const entries=ready?menuItems(state):[];
   if(entries.length){const more=iconButton("","more","更多操作",()=>{if(state.menuClose)closeMenu(state);else openMenu(state,more,entries)});more.setAttribute("aria-haspopup","menu");more.setAttribute("aria-expanded","false");bar.append(more)}
   else if(!ready||spec.type!=="outcome"){const refresh=iconButton("","refresh","刷新",()=>openDetail(state,spec));refresh.setAttribute("aria-busy",String(state.detailLoading));bar.append(refresh)}
@@ -568,8 +584,8 @@ function refreshView(state){
   if(context.tool==="task-detail"&&context.entityId)return openDetail(state,{type:"task",method:"xsec.outcomes.task.get",params:{},crumb:"任务"});
   if(context.tool==="evidence-detail"&&!context.entityId)return openDetail(state,{type:"evidenceList",method:"xsec.outcomes.evidence.list",params:{},crumb:"证据"});
   if(context.entityId)return openDetail(state,{type:"outcome",method:"xsec.outcomes.resolve",params:{},crumb:"成果",referenceable:false,sourceable:false});
-  state.view="empty";state.nodes.app.className="app";state.nodes.app.replaceChildren(el("div","body"));
-  state.nodes.app.firstChild.append(centerMessage("box",context.tool==="task-detail"?"选中工具调用或任务事件后，会在此展示输入、输出与执行状态。":"请选择成果后查看详情。"));
+  state.view="empty";state.nodes.app.className="app";
+  const head=el("div","head"),body=el("div","body");head.append(el("h1","title",TOOL_TITLE[context.tool]??"项目成果"));body.append(centerMessage("box",context.tool==="task-detail"?"选中工具调用或任务事件后，会在此展示输入、输出与执行状态。":"请选择成果后查看详情。"));state.nodes.app.replaceChildren(head,body);
 }
 function reset(state){
   cancelSearch(state);closeMenu(state);clearTimeout(state.toastTimer);state.listRev+=1;state.detailRev+=1;
