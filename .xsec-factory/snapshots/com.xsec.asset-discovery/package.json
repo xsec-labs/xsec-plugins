@@ -1,22 +1,18 @@
 {
   "name": "@xsec/plugin-asset-discovery",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "check": "pnpm run typecheck && pnpm run build && node scripts/check-artifact.mjs"
+    "test": "node --test tests/manifest.test.mjs tests/theme-contract.test.mjs tests/frontend-logic.test.mjs",
+    "check": "pnpm run typecheck && pnpm run build && node scripts/check-artifact.mjs && pnpm run test"
   },
   "dependencies": {
-    "react": "18.3.1",
-    "react-dom": "18.3.1",
-    "@xsec/design-tokens": "file:vendor/xsec-ui/xsec-design-tokens-0.1.0.tgz",
-    "@xsec/ui-react": "file:vendor/xsec-ui/xsec-ui-react-0.1.0.tgz"
+    "preact": "10.27.2"
   },
   "devDependencies": {
-    "@types/react": "18.3.12",
-    "@types/react-dom": "18.3.1",
     "esbuild": "0.25.10",
     "typescript": "5.5.4"
   }
