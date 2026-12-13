@@ -85,20 +85,11 @@ jobs:
         run: |
           [[ "$APP_ID" =~ ^[1-9][0-9]*$ ]] || { echo "XSEC_DESKTOP_SIDECAR_SOURCE_APP_ID is not configured." >&2; exit 1; }
           [ -n "$APP_KEY" ] || { echo "XSEC_DESKTOP_SIDECAR_SOURCE_APP_PRIVATE_KEY is not configured." >&2; exit 1; }
-      - name: Create a read-only Desktop source token
-        id: desktop-token
-        if: ${{ steps.plan.outputs.pending != '0' }}
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ secrets.XSEC_DESKTOP_SIDECAR_SOURCE_APP_ID }}
-          private-key: ${{ secrets.XSEC_DESKTOP_SIDECAR_SOURCE_APP_PRIVATE_KEY }}
-          owner: xsec-labs
-          repositories: xSecDesktop
-          permission-contents: read
       - name: Publish each pending plugin, one at a time
         if: ${{ steps.plan.outputs.pending != '0' }}
         env:
-          DESKTOP_TOKEN: ${{ steps.desktop-token.outputs.token }}
+          DESKTOP_APP_ID: ${{ secrets.XSEC_DESKTOP_SIDECAR_SOURCE_APP_ID }}
+          DESKTOP_APP_KEY: ${{ secrets.XSEC_DESKTOP_SIDECAR_SOURCE_APP_PRIVATE_KEY }}
         run: |
           set -uo pipefail
           plan="$RUNNER_TEMP/release-plan.json"
@@ -171,8 +162,17 @@ jobs:
           }
 
           publish_once() {
-            local id="$1" sha="$2" short="${2:0:12}" before desktop_sha run conclusion waited
-            desktop_sha="$(GH_TOKEN="$DESKTOP_TOKEN" gh api repos/xsec-labs/xSecDesktop/commits/main --jq .sha)"
+            local id="$1" sha="$2" short="${2:0:12}" before desktop_token desktop_sha run conclusion waited
+            # An installation token expires an hour after it is minted, and this queue can
+            # run far longer, so the read-only Desktop token is minted right before its one
+            # use and revoked straight after.
+            desktop_token="$(APP_ID="$DESKTOP_APP_ID" APP_PRIVATE_KEY="$DESKTOP_APP_KEY" \
+              python scripts/github_app_token.py --owner xsec-labs --repository xSecDesktop --permission contents=read)" \
+              || { echo "Could not mint the Desktop source token for $id." >&2; return 1; }
+            echo "::add-mask::$desktop_token"
+            desktop_sha="$(GH_TOKEN="$desktop_token" gh api repos/xsec-labs/xSecDesktop/commits/main --jq .sha)"
+            GH_TOKEN="$desktop_token" gh api -X DELETE /installation/token >/dev/null 2>&1 \
+              || echo "::warning::Could not revoke the Desktop source token for $id; it expires within an hour."
             [[ "$desktop_sha" =~ ^[a-f0-9]{40}$ ]] || { echo "Desktop main did not resolve to a commit." >&2; return 1; }
             before="$(latest_publish_run_id)"
             gh workflow run publish.yml --ref main \
