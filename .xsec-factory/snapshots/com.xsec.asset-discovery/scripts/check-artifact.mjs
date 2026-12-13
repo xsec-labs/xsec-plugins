@@ -19,15 +19,8 @@ const codexManifest = JSON.parse(await readFile(codexManifestPath, "utf8"));
 const packageMetadata = JSON.parse(await readFile(packagePath, "utf8"));
 const mcp = JSON.parse(await readFile(mcpPath, "utf8"));
 const skill = await readFile(skillPath, "utf8");
-const release = JSON.parse(await readFile(new URL("../vendor/xsec-ui/release.json", import.meta.url), "utf8"));
-if (release.schemaVersion !== 1 || release.packages?.length !== 2) throw new Error("Invalid shared UI release manifest");
-for (const pkg of release.packages) {
-  const bytes = await readFile(new URL("../vendor/xsec-ui/" + pkg.file, import.meta.url));
-  if (createHash("sha256").update(bytes).digest("hex") !== pkg.sha256) throw new Error("Shared UI package digest mismatch: " + pkg.name);
-  if (packageMetadata.dependencies?.[pkg.name] !== "file:vendor/xsec-ui/" + pkg.file) throw new Error("Shared UI dependency differs from release manifest: " + pkg.name);
-}
 const notices = await readFile(new URL("../com.xsec.desktop/THIRD_PARTY_NOTICES.txt", import.meta.url), "utf8");
-for (const name of ["@xsec/design-tokens@", "@xsec/ui-react@", "@base-ui/react@", "react@", "react-dom@", "motion@", "lucide-react@", "Saurabh Chauhan"]) {
+for (const name of ["preact@"]) {
   if (!notices.includes(name)) throw new Error("Plugin frontend attribution is missing: " + name);
 }
 if (!source.includes("THIRD_PARTY_NOTICES.txt") || !source.includes("data-xui-theme")) throw new Error("Plugin shared UI artifact is incomplete");
@@ -54,4 +47,4 @@ if (!MCP_SERVERS.every((server) => Object.values(agentTools).some((tool) => tool
 if (!skill.startsWith("---\nname: asset-discovery\n")) {
   throw new Error("资产发现 Skill frontmatter 不正确");
 }
-console.log(JSON.stringify({ plugin: manifest.name, version: manifest.version, frontendBytes, frontendLimitBytes, frontendSha256: createHash("sha256").update(source).digest("hex"), sharedPackages: release.packages, attribution: "com.xsec.desktop/THIRD_PARTY_NOTICES.txt", status: "passed" }));
+console.log(JSON.stringify({ plugin: manifest.name, version: manifest.version, frontendBytes, frontendLimitBytes, frontendSha256: createHash("sha256").update(source).digest("hex"), attribution: "com.xsec.desktop/THIRD_PARTY_NOTICES.txt", status: "passed" }));
