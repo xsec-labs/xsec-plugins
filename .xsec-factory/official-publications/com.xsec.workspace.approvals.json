@@ -31,6 +31,21 @@
         "url": "artifacts/com.xsec.workspace.approvals-2.1.0-sha256-95db3657672827c8-any-any.xsec-plugin"
       },
       "publisher": "xsec-marketplace-bot"
+    },
+    {
+      "channel": "beta",
+      "releaseId": "sha256-5509c652748d13e89bfcb4f5c6ba4c181dcc58c2bf51bf0eda34c9e7c94034a5",
+      "source": {
+        "repository": "xsec-labs/xsec-plugin-approvals",
+        "path": ".",
+        "ref": "refs/heads/main",
+        "sha": "d3ff12068b0aca7722d845cb4b3afb2620de39b2"
+      },
+      "artifact": {
+        "sha256": "edf6e4016f35e70cb6837dd0965bc3cafb3b747e5d4c104add4a23e0945adbf3",
+        "url": "artifacts/com.xsec.workspace.approvals-2.1.1-sha256-edf6e4016f35e70c-any-any.xsec-plugin"
+      },
+      "publisher": "github-actions[bot]"
     }
   ]
 }
