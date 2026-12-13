@@ -277,6 +277,7 @@ jobs:
           PLUGIN_ID: ${{ inputs.plugin_id }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           CHANNEL: ${{ needs.enforce-publish-ref.outputs.channel }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [ "$PLUGIN_ID" = "com.xsec.jwt-analysis" ] && [ "$CHANNEL" = "beta" ]; then
@@ -288,6 +289,23 @@ jobs:
             echo "JWT analysis source revision is not a gitlink or exact source SHA." >&2
             exit 1
           }
+          if [ "$PLUGIN_ID" = "com.xsec.jwt-analysis" ] && [ "$CHANNEL" = "beta" ]; then
+            # A manual Beta run builds code from an operator-supplied SHA, so the
+            # SHA must be the exact head of the Registry Beta branch before any
+            # JWT build step runs. Exact equality matches the post-build gate in
+            # sign-and-publish; ancestry alone would let a delayed old Beta replace
+            # a newer delivery.
+            beta_ref="$(jq -r '.plugins[] | select(.pluginId == "com.xsec.jwt-analysis") | .source.refs.beta' .xsec-factory/official-registry.json)"
+            [[ "$beta_ref" =~ ^refs/heads/[A-Za-z0-9._/-]+$ ]] || {
+              echo "The Registry Beta ref for com.xsec.jwt-analysis is not a branch ref." >&2
+              exit 1
+            }
+            registered_head="$(gh api "repos/xsec-labs/xsec-plugin-jwt-analysis/git/ref/${beta_ref#refs/}" --jq '.object.sha')"
+            [ "$registered_head" = "$source_sha" ] || {
+              echo "The requested JWT analysis source SHA no longer heads its registered Beta branch." >&2
+              exit 1
+            }
+          fi
           echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
   build-native-sidecars:
     needs: [enforce-publish-ref, classify-generated-main-change, resolve-binary-analysis-source, resolve-jwt-analysis-source]

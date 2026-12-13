@@ -2697,6 +2697,16 @@ export function renderPlaceholder() {}
         self.assertIn('[ "$PLUGIN_ID" = "com.xsec.jwt-analysis" ] && [ "$CHANNEL" = "beta" ]', resolver)
         self.assertIn("git rev-parse 'HEAD:plugins/com.xsec.jwt-analysis'", resolver)
         self.assertIn('[[ "$source_sha" =~ ^[a-f0-9]{40}$ ]]', resolver)
+        # A manual Beta source must be the exact head of the Registry Beta branch
+        # before the SHA is published, so no JWT build can run from another commit.
+        self.assertIn('select(.pluginId == "com.xsec.jwt-analysis")', resolver)
+        self.assertIn('gh api "repos/xsec-labs/xsec-plugin-jwt-analysis/git/ref/${beta_ref#refs/}"', resolver)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", resolver)
+        self.assertIn('[ "$registered_head" = "$source_sha" ]', resolver)
+        self.assertLess(
+            resolver.index('[ "$registered_head" = "$source_sha" ]'),
+            resolver.index('echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"'),
+        )
         sidecar_job = workflow.split("  build-native-sidecars:\n", 1)[1].split("  sign-and-publish:\n", 1)[0]
         # The source is the plugin repository at the pinned revision, read with
         # the read-only Marketplace Source App token.
