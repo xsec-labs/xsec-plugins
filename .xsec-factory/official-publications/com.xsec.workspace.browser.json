@@ -46,6 +46,21 @@
         "url": "artifacts/com.xsec.workspace.browser-3.2.0-sha256-a756a6d138f80b51-macos-aarch64.xsec-plugin"
       },
       "publisher": "github-actions[bot]"
+    },
+    {
+      "channel": "beta",
+      "releaseId": "sha256-5bf2cc7487fb4b7ebe208e16ab4570440bb9dd173ffc181ddc823b07f3eb588d",
+      "source": {
+        "repository": "xsec-labs/xsec-plugin-browser",
+        "path": ".",
+        "ref": "refs/heads/main",
+        "sha": "6830a8e1ea663800d90e0beeb16b5ff730119ba9"
+      },
+      "artifact": {
+        "sha256": "81ae5da086f1d1e7f61fd6d04138010a67be7ea71b5089b59c4dcb68b5ffc92d",
+        "url": "artifacts/com.xsec.workspace.browser-3.2.1-sha256-81ae5da086f1d1e7-macos-aarch64.xsec-plugin"
+      },
+      "publisher": "github-actions[bot]"
     }
   ]
 }
