@@ -31,6 +31,21 @@
         "url": "artifacts/com.xsec.jwt-analysis-1.1.0-sha256-c1dc6be0c27514e8-macos-aarch64.xsec-plugin"
       },
       "publisher": "xsec-marketplace-bot"
+    },
+    {
+      "channel": "beta",
+      "releaseId": "sha256-6726e6ee9be407d995e950349e868b44f512b57a7fbac3f79f3ded9ae9e5c088",
+      "source": {
+        "repository": "xsec-labs/xsec-plugin-jwt-analysis",
+        "path": ".",
+        "ref": "refs/heads/main",
+        "sha": "beab52fd675cd6e9db9ed30a2c45d8d1dcb9e807"
+      },
+      "artifact": {
+        "sha256": "256120d79449fb6d8ec5b9396e7c5fda44d540783c0b6e9672a16f493bb26f20",
+        "url": "artifacts/com.xsec.jwt-analysis-1.1.1-sha256-256120d79449fb6d-macos-aarch64.xsec-plugin"
+      },
+      "publisher": "github-actions[bot]"
     }
   ]
 }
