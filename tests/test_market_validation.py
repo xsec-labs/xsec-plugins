@@ -2486,7 +2486,7 @@ export function renderPlaceholder() {}
         )
         signing_job = workflow.split("  sign-and-publish:\n", 1)[1].split("    runs-on:", 1)[0]
         self.assertIn(
-            "needs: [enforce-publish-ref, classify-generated-main-change, resolve-binary-analysis-source, build-native-sidecars]",
+            "needs: [enforce-publish-ref, classify-generated-main-change, resolve-binary-analysis-source, resolve-jwt-analysis-source, build-native-sidecars]",
             signing_job,
         )
         self.assertIn("always()", signing_job)
@@ -2672,7 +2672,7 @@ export function renderPlaceholder() {}
         signing_job = workflow.split("  sign-and-publish:\n", 1)[1]
         # The release step requires these sidecars on every target,
         # including Windows, under their extensionless input names.
-        for binary in ("attack-path-mcp", "asset-discovery-mcp", "browser-mcp", "binary-analysis-mcp", "system-terminal-mcp", "code-audit-mcp"):
+        for binary in ("attack-path-mcp", "asset-discovery-mcp", "browser-mcp", "binary-analysis-mcp", "jwt-analysis-mcp", "system-terminal-mcp", "code-audit-mcp"):
             self.assertIn(f'binary_name="{binary}"', signing_job)
             self.assertIn(f'"$output_dir/{binary}"', sidecar_job)
             self.assertIn(f"(Join-Path $outputDirectory '{binary}')", sidecar_job)
@@ -2688,6 +2688,60 @@ export function renderPlaceholder() {}
             self.assertIn("(cd .xsec-desktop-source && pnpm install --frozen-lockfile)", text)
             self.assertIn("Push-Location .xsec-desktop-source", text)
             self.assertNotIn("cache: pnpm", text)
+
+    def test_jwt_analysis_sidecar_is_built_from_its_pinned_source(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
+        # The protected builder used to refuse this plugin outright.
+        self.assertNotIn("does not build the jwt-analysis sidecar yet", workflow)
+        resolver = workflow.split("  resolve-jwt-analysis-source:\n", 1)[1].split("  build-native-sidecars:\n", 1)[0]
+        self.assertIn('[ "$PLUGIN_ID" = "com.xsec.jwt-analysis" ] && [ "$CHANNEL" = "beta" ]', resolver)
+        self.assertIn("git rev-parse 'HEAD:plugins/com.xsec.jwt-analysis'", resolver)
+        self.assertIn('[[ "$source_sha" =~ ^[a-f0-9]{40}$ ]]', resolver)
+        # A manual Beta source must be the exact head of the Registry Beta branch
+        # before the SHA is published, so no JWT build can run from another commit.
+        self.assertIn('select(.pluginId == "com.xsec.jwt-analysis")', resolver)
+        self.assertIn('gh api "repos/xsec-labs/xsec-plugin-jwt-analysis/git/ref/${beta_ref#refs/}"', resolver)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", resolver)
+        self.assertIn('[ "$registered_head" = "$source_sha" ]', resolver)
+        self.assertLess(
+            resolver.index('[ "$registered_head" = "$source_sha" ]'),
+            resolver.index('echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"'),
+        )
+        sidecar_job = workflow.split("  build-native-sidecars:\n", 1)[1].split("  sign-and-publish:\n", 1)[0]
+        # The source is the plugin repository at the pinned revision, read with
+        # the read-only Marketplace Source App token.
+        self.assertIn("repository: xsec-labs/xsec-plugin-jwt-analysis", sidecar_job)
+        self.assertIn("repositories: xsec-plugin-jwt-analysis", sidecar_job)
+        self.assertIn("ref: ${{ needs.resolve-jwt-analysis-source.outputs.source_sha }}", sidecar_job)
+        self.assertIn("EXPECTED_SOURCE_SHA: ${{ needs.resolve-jwt-analysis-source.outputs.source_sha }}", sidecar_job)
+        # The build follows the plugin's own build-sidecar workflow: hashed
+        # requirements, the package and self checks, the PyInstaller build and
+        # the sidecar smoke check, in that order.
+        build_order = [
+            "pip install --disable-pip-version-check --require-hashes -r requirements-build.lock",
+            "scripts/verify_package.py",
+            "tests/self_check.py",
+            "scripts/build_sidecar.py --output dist/jwt-analysis-mcp",
+            "scripts/verify_sidecar.py dist/jwt-analysis-mcp",
+        ]
+        positions = [sidecar_job.index(line) for line in build_order]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("scripts/build_sidecar.py --output dist/jwt-analysis-mcp.exe", sidecar_job)
+        self.assertIn("scripts/verify_sidecar.py dist/jwt-analysis-mcp.exe", sidecar_job)
+        self.assertIn('python-version: "3.12"', sidecar_job)
+        # Every build step runs after the binary engine, so the 3.12 interpreter
+        # cannot replace the Python that the binary-analysis steps use.
+        self.assertLess(
+            sidecar_job.index("Build the Windows binary-analysis engine bundle"),
+            sidecar_job.index("Set up the JWT analysis build Python"),
+        )
+        signing_job = workflow.split("  sign-and-publish:\n", 1)[1]
+        self.assertIn("JWT_ANALYSIS_SOURCE_SHA: ${{ needs.resolve-jwt-analysis-source.outputs.source_sha }}", signing_job)
+        self.assertIn(
+            'source_revisions+=("--native-sidecar-source-revision-for" "$native_plugin=$JWT_ANALYSIS_SOURCE_SHA")',
+            signing_job,
+        )
+        self.assertIn('com.xsec.jwt-analysis) binary_name="jwt-analysis-mcp" ;;', signing_job)
 
     def test_disposable_build_rejects_nested_plugin_link_before_copytree(self) -> None:
         with tempfile.TemporaryDirectory(prefix="xsec-market-copy-link-") as directory:

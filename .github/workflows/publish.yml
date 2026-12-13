@@ -256,8 +256,59 @@ jobs:
             exit 1
           }
           echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+  resolve-jwt-analysis-source:
+    needs: [enforce-publish-ref, classify-generated-main-change]
+    if: ${{ needs.enforce-publish-ref.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      source_sha: ${{ steps.source.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+      - name: Resolve the exact JWT analysis source revision
+        id: source
+        env:
+          PLUGIN_ID: ${{ inputs.plugin_id }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          CHANNEL: ${{ needs.enforce-publish-ref.outputs.channel }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$PLUGIN_ID" = "com.xsec.jwt-analysis" ] && [ "$CHANNEL" = "beta" ]; then
+            source_sha="$SOURCE_SHA"
+          else
+            source_sha="$(git rev-parse 'HEAD:plugins/com.xsec.jwt-analysis')"
+          fi
+          [[ "$source_sha" =~ ^[a-f0-9]{40}$ ]] || {
+            echo "JWT analysis source revision is not a gitlink or exact source SHA." >&2
+            exit 1
+          }
+          if [ "$PLUGIN_ID" = "com.xsec.jwt-analysis" ] && [ "$CHANNEL" = "beta" ]; then
+            # A manual Beta run builds code from an operator-supplied SHA, so the
+            # SHA must be the exact head of the Registry Beta branch before any
+            # JWT build step runs. Exact equality matches the post-build gate in
+            # sign-and-publish; ancestry alone would let a delayed old Beta replace
+            # a newer delivery.
+            beta_ref="$(jq -r '.plugins[] | select(.pluginId == "com.xsec.jwt-analysis") | .source.refs.beta' .xsec-factory/official-registry.json)"
+            [[ "$beta_ref" =~ ^refs/heads/[A-Za-z0-9._/-]+$ ]] || {
+              echo "The Registry Beta ref for com.xsec.jwt-analysis is not a branch ref." >&2
+              exit 1
+            }
+            registered_head="$(gh api "repos/xsec-labs/xsec-plugin-jwt-analysis/git/ref/${beta_ref#refs/}" --jq '.object.sha')"
+            [ "$registered_head" = "$source_sha" ] || {
+              echo "The requested JWT analysis source SHA no longer heads its registered Beta branch." >&2
+              exit 1
+            }
+          fi
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
   build-native-sidecars:
-    needs: [enforce-publish-ref, classify-generated-main-change, resolve-binary-analysis-source]
+    needs: [enforce-publish-ref, classify-generated-main-change, resolve-binary-analysis-source, resolve-jwt-analysis-source]
     if: >-
       ${{ needs.enforce-publish-ref.result == 'success' && needs.classify-generated-main-change.outputs.generated != 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.maintenance != 'align_desktop_defaults' }}
     runs-on: ${{ matrix.runner }}
@@ -585,6 +636,86 @@ jobs:
           set -euo pipefail
           temp_root="$(cygpath -u "$RUNNER_TEMP")"
           python .xsec-binary-analysis-source/scripts/build_engine_bundle.py --target "$RUST_TARGET" --work-root "$temp_root/xsec-binary-analysis-engine-$RUST_TARGET" --output "$temp_root/xsec-native-sidecars/binary-engine" --jobs 4
+      # The JWT sidecar is a PyInstaller onefile build from its own repository,
+      # pinned by hashes in requirements-build.lock. Its source is read with a
+      # read-only Marketplace Source App token, as the binary-analysis source is.
+      - name: Create a scoped JWT analysis source token
+        id: jwt-source-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.XSEC_MARKETPLACE_SOURCE_APP_ID }}
+          private-key: ${{ secrets.XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY }}
+          owner: xsec-labs
+          repositories: xsec-plugin-jwt-analysis
+          permission-contents: read
+      - name: Check out the exact JWT analysis source revision
+        uses: actions/checkout@v4
+        with:
+          repository: xsec-labs/xsec-plugin-jwt-analysis
+          github-server-url: https://github.com
+          ref: ${{ needs.resolve-jwt-analysis-source.outputs.source_sha }}
+          token: ${{ steps.jwt-source-token.outputs.token }}
+          path: .xsec-jwt-analysis-source
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify the JWT analysis source revision
+        shell: bash
+        env:
+          EXPECTED_SOURCE_SHA: ${{ needs.resolve-jwt-analysis-source.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          [ "$(git -C .xsec-jwt-analysis-source rev-parse HEAD)" = "$EXPECTED_SOURCE_SHA" ]
+          [ -f .xsec-jwt-analysis-source/scripts/build_sidecar.py ] || {
+            echo "JWT analysis source revision does not contain its pinned sidecar builder." >&2
+            exit 1
+          }
+      - name: Set up the JWT analysis build Python
+        id: jwt-python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the reviewed JWT analysis sidecar
+        if: ${{ matrix.shell == 'bash' }}
+        shell: bash
+        working-directory: .xsec-jwt-analysis-source
+        env:
+          JWT_PYTHON: ${{ steps.jwt-python.outputs.python-path }}
+        run: |
+          set -euo pipefail
+          output_dir="$RUNNER_TEMP/xsec-native-sidecars"
+          mkdir -p "$output_dir" dist
+          "$JWT_PYTHON" -m pip install --disable-pip-version-check --require-hashes -r requirements-build.lock
+          "$JWT_PYTHON" scripts/verify_package.py
+          "$JWT_PYTHON" tests/self_check.py
+          "$JWT_PYTHON" scripts/build_sidecar.py --output dist/jwt-analysis-mcp
+          "$JWT_PYTHON" scripts/verify_sidecar.py dist/jwt-analysis-mcp
+          cp dist/jwt-analysis-mcp "$output_dir/jwt-analysis-mcp"
+          chmod 0755 "$output_dir/jwt-analysis-mcp"
+      - name: Build the reviewed JWT analysis sidecar
+        if: ${{ matrix.shell == 'pwsh' }}
+        shell: pwsh
+        working-directory: .xsec-jwt-analysis-source
+        env:
+          JWT_PYTHON: ${{ steps.jwt-python.outputs.python-path }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $outputDirectory = Join-Path $env:RUNNER_TEMP 'xsec-native-sidecars'
+          New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
+          New-Item -ItemType Directory -Path 'dist' -Force | Out-Null
+          & $env:JWT_PYTHON -m pip install --disable-pip-version-check --require-hashes -r requirements-build.lock
+          if ($LASTEXITCODE -ne 0) { throw 'JWT analysis build requirements could not be installed' }
+          & $env:JWT_PYTHON scripts/verify_package.py
+          if ($LASTEXITCODE -ne 0) { throw 'JWT analysis package verification failed' }
+          & $env:JWT_PYTHON tests/self_check.py
+          if ($LASTEXITCODE -ne 0) { throw 'JWT analysis self-check failed' }
+          & $env:JWT_PYTHON scripts/build_sidecar.py --output dist/jwt-analysis-mcp.exe
+          if ($LASTEXITCODE -ne 0) { throw 'JWT analysis sidecar build failed' }
+          & $env:JWT_PYTHON scripts/verify_sidecar.py dist/jwt-analysis-mcp.exe
+          if ($LASTEXITCODE -ne 0) { throw 'JWT analysis sidecar verification failed' }
+          Copy-Item -LiteralPath 'dist/jwt-analysis-mcp.exe' -Destination (Join-Path $outputDirectory 'jwt-analysis-mcp')
+          if (-not (Test-Path -LiteralPath (Join-Path $outputDirectory 'jwt-analysis-mcp') -PathType Leaf)) { throw 'JWT analysis MCP binary is unavailable' }
       - name: Upload the reviewed native MCP sidecars
         uses: actions/upload-artifact@v4
         with:
@@ -593,9 +724,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   sign-and-publish:
-    needs: [enforce-publish-ref, classify-generated-main-change, resolve-binary-analysis-source, build-native-sidecars]
+    needs: [enforce-publish-ref, classify-generated-main-change, resolve-binary-analysis-source, resolve-jwt-analysis-source, build-native-sidecars]
     if: >-
-      ${{ always() && needs.enforce-publish-ref.result == 'success' && needs.resolve-binary-analysis-source.result == 'success' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main' && needs.classify-generated-main-change.outputs.generated != 'true' && (needs.build-native-sidecars.result == 'success' || needs.build-native-sidecars.result == 'skipped') }}
+      ${{ always() && needs.enforce-publish-ref.result == 'success' && needs.resolve-binary-analysis-source.result == 'success' && needs.resolve-jwt-analysis-source.result == 'success' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main' && needs.classify-generated-main-change.outputs.generated != 'true' && (needs.build-native-sidecars.result == 'success' || needs.build-native-sidecars.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -969,6 +1100,7 @@ jobs:
           TARGET_PLUGIN_ID: ${{ steps.external-request.outputs.plugin_id }}
           NATIVE_SIDECARS_SOURCE_SHA: ${{ inputs.native_sidecars_source_sha }}
           BINARY_ANALYSIS_SOURCE_SHA: ${{ needs.resolve-binary-analysis-source.outputs.source_sha }}
+          JWT_ANALYSIS_SOURCE_SHA: ${{ needs.resolve-jwt-analysis-source.outputs.source_sha }}
         run: |
           set -euo pipefail
           sidecar_root="$RUNNER_TEMP/xsec-native-sidecars"
@@ -1044,10 +1176,7 @@ jobs:
               com.xsec.system-terminal) binary_name="system-terminal-mcp" ;;
               com.xsec.code-audit) binary_name="code-audit-mcp" ;;
               com.xsec.binary-analysis) binary_name="binary-analysis-mcp" ;;
-              com.xsec.jwt-analysis)
-                echo "The protected builder does not build the jwt-analysis sidecar yet; com.xsec.jwt-analysis cannot be published from fresh sources." >&2
-                exit 1
-                ;;
+              com.xsec.jwt-analysis) binary_name="jwt-analysis-mcp" ;;
               *) echo "Unknown native plugin: $native_plugin" >&2; exit 1 ;;
             esac
             for target in aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do
@@ -1076,6 +1205,9 @@ jobs:
             done
             if [ "$native_plugin" = "com.xsec.binary-analysis" ]; then
               source_revisions+=("--native-sidecar-source-revision-for" "$native_plugin=$BINARY_ANALYSIS_SOURCE_SHA")
+            fi
+            if [ "$native_plugin" = "com.xsec.jwt-analysis" ]; then
+              source_revisions+=("--native-sidecar-source-revision-for" "$native_plugin=$JWT_ANALYSIS_SOURCE_SHA")
             fi
           done
           build_args=(--clean --native-sidecar-source-revision "$NATIVE_SIDECARS_SOURCE_SHA")
