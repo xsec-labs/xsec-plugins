@@ -113,6 +113,29 @@ SHA-256、以及每个生成 artifact 的 SHA-256 关联到同一次构建。`bu
 缺失、重复、空文件、符号链接、超出大小上限或不在静态 allowlist 中的输入；它不会代替
 runner 编译或发布 release。
 
+某些 sidecar 的打包器（例如 PyInstaller）每次构建的字节都不同，因此同一 Desktop revision 的
+native 重建可以不与已保留的 Beta sidecar 逐字节相同，但这一放松只适用于已保留的 SemVer。
+`build_market.py` 对同一 revision 的重建处理如下：
+
+- 源码 revision、`targetMatrixVersion`、每个 target 的 Rust target、OS 与架构，以及打包 runtime 的
+  `runtimeManifestSha256` 必须与已保留的 Beta provenance 一致，否则拒绝。
+- 每个新构建的 sidecar 的打包内容必须与其构建输入一致，否则拒绝。这只是打包完整性检查，不能证明字节来源。
+- 与已保留 Beta 相同 SemVer 的重建：已保留的 artifact 必须仍与 release record 的 SHA-256 一致，其内嵌的
+  sidecar 必须与已保留 provenance 记录的 SHA-256 一致，且除 sidecar 外的包内文件（manifest、Skills、
+  frontend 与 MCP 配置）必须与新构建逐项一致，否则拒绝。通过校验后，新 sidecar 字节只做校验、不写入
+  release，Beta 仍指向已保留的版本。这是唯一允许 sidecar 字节与已保留版本不同的情形。
+- 不同于已保留 Beta 的 SemVer：整个 provenance（含每个 target 的 sidecar SHA-256，即 sidecar 字节）
+  必须与已保留的 Beta provenance 完全一致，否则以 `retained native Beta sidecars do not match <plugin_id>`
+  拒绝。未被已保留 provenance 锚定的 sidecar 字节不能发布。通过后按普通发布处理：新 release 记录新的
+  `nativeSidecarProvenance`，Beta 指针前移，日志输出 `recorded fresh native artifact`。
+
+校验结果写入 `build_market` 日志：每个新构建的 sidecar 输出 `packaged fresh native sidecar matches its build input`，
+表示其打包内容与自身构建输入一致（这只是打包完整性检查，不是对已发布版本的锚定）；每个保留 artifact 输出
+`validated retained native artifact against the fresh build`，并以
+`retained Beta <version> kept, fresh bytes not recorded` 说明未记录新字节。新 SemVer 的发布输出
+`recorded fresh native artifact`。在同一 revision 下，新的 sidecar 字节不能靠提高 SemVer 进入发布，只能随新的
+source revision 与其受保护构建一起发布。
+
 每个候选 artifact 必须通过以下检查后，才可发布：
 
 1. archive 包含 portable core、可选 frontend 和对应的普通 sidecar 文件；无 symlink、
@@ -121,6 +144,8 @@ runner 编译或发布 release。
    `PLUGIN_ROOT` 或 `PLUGIN_DATA`。
 3. `plugin.json`、MCP 文档、Skills、schema v2 binding 和 platform file digest 均有效。
 4. release record 为每个 OS/架构保存独立 SHA-256；同一 SemVer 的 release 与 artifact 保持不可变。
+   native sidecar 的同 revision 重建只在已保留的 SemVer 上校验并保留原 artifact；新的 SemVer 必须复现已保留的
+   sidecar 摘要，因此不能在同一 revision 下发布新的 sidecar 字节。
 
 安装只执行静态验证。启用和更新必须针对候选 artifact 完成真实 `initialize`、
 `tools/list`、binding 与名称冲突预检；数据升级使用真实数据库副本。候选预检运行在独立的

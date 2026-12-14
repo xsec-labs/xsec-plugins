@@ -53,6 +53,9 @@ Registry 路径生成。完整约束见[注册与源码合约](first-party-plugi
 
 同一 SemVer 不能对应不同 package bytes。`releaseId` 绑定 version、engine 条件与各目标
 artifact 摘要；它不等于某个 archive 的 SHA-256。内容变化须提高版本。
+native sidecar 在同一 Desktop revision 下重建时，只对已发布版本做校验并保留其 artifact（见
+[运行时合约](agent-plugins-runtime-contract.md)）；新版本在同一 revision 下不能带新的 sidecar 字节，
+新的 sidecar 字节须随新的 source revision 发布。
 
 修复已发布问题时发布更高版本；用户侧 rollback 使用已保留的兼容 artifact。
 下架将 Registry 条目标为 `disabled` 并从发现索引移除，保留已发布快照、release history、

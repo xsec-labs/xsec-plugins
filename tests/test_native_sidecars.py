@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import shutil
 import sys
@@ -583,10 +584,191 @@ class NativeSidecarFactoryTests(unittest.TestCase):
                 {rust_target: build_market.sha256(path) for (_, rust_target), path in moved_inputs.items()},
             )
 
-    def test_global_revision_binds_the_same_revision_contract(self) -> None:
-        """A global revision gets the same-revision check that a per-plugin revision gets."""
+    def test_same_revision_rebuild_is_validated_and_keeps_the_retained_beta(self) -> None:
+        """Fresh sidecars at the retained revision are validated, and the retained SemVer is kept."""
 
-        with tempfile.TemporaryDirectory(prefix="xsec-native-beta-global-same-") as directory:
+        with tempfile.TemporaryDirectory(prefix="xsec-native-beta-same-revision-") as directory:
+            root = Path(directory)
+            source = write_attack_path_source(root)
+            output = root / "factory" / ".xsec-factory" / "snapshots" / PLUGIN_ID
+            build_market.build_plugin(
+                source,
+                output,
+                native_sidecar_inputs=sidecar_inputs(root),
+                native_sidecar_source_revision=SOURCE_REVISION,
+            )
+            release_path = output / ".xsec-market" / "releases.json"
+            artifact_dir = output / ".xsec-market" / "artifacts"
+            before_release = release_path.read_bytes()
+            before_artifacts = tree_bytes(artifact_dir)
+
+            rebuilt_root = root / "rebuilt"
+            rebuilt_root.mkdir()
+            rebuilt_inputs = sidecar_inputs(rebuilt_root)
+            for binary in rebuilt_inputs.values():
+                binary.write_bytes(b"a different sidecar at the same revision\n")
+            with self.assertLogs("build_market", level="INFO") as logs:
+                build_market.build_plugin(
+                    source,
+                    output,
+                    native_sidecar_inputs=rebuilt_inputs,
+                    native_sidecar_source_revision=SOURCE_REVISION,
+                )
+
+            self.assertEqual(release_path.read_bytes(), before_release)
+            self.assertEqual(tree_bytes(artifact_dir), before_artifacts)
+            log_text = "\n".join(logs.output)
+            for target in native_sidecars.ATTACK_PATH_RECIPE.targets:
+                self.assertIn(
+                    f"packaged fresh native sidecar matches its build input: {PLUGIN_ID}@{target.rust_target}",
+                    log_text,
+                )
+                self.assertIn(
+                    f"validated retained native artifact against the fresh build: {PLUGIN_ID}@{target.rust_target}",
+                    log_text,
+                )
+            self.assertIn(f"retained Beta {PLUGIN_VERSION} kept, fresh bytes not recorded", log_text)
+
+    def test_same_revision_new_version_refuses_unanchored_sidecar_bytes(self) -> None:
+        """A new SemVer at the retained revision cannot publish sidecar bytes the retained Beta does not anchor."""
+
+        with tempfile.TemporaryDirectory(prefix="xsec-native-beta-new-version-") as directory:
+            root = Path(directory)
+            source = write_attack_path_source(root)
+            output = root / "factory" / ".xsec-factory" / "snapshots" / PLUGIN_ID
+            build_market.build_plugin(
+                source,
+                output,
+                native_sidecar_inputs=sidecar_inputs(root),
+                native_sidecar_source_revision=SOURCE_REVISION,
+            )
+            release_path = output / ".xsec-market" / "releases.json"
+            artifact_dir = output / ".xsec-market" / "artifacts"
+            before_release = release_path.read_bytes()
+            before_artifacts = tree_bytes(artifact_dir)
+
+            manifest_path = source / "plugin.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["version"] = "2.0.1"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            tampered_root = root / "tampered"
+            tampered_root.mkdir()
+            tampered_inputs = sidecar_inputs(tampered_root)
+            for binary in tampered_inputs.values():
+                binary.write_bytes(b"an unanchored sidecar at the same revision\n")
+            with self.assertRaisesRegex(ValueError, f"retained native Beta sidecars do not match {PLUGIN_ID}"):
+                build_market.build_plugin(
+                    source,
+                    output,
+                    native_sidecar_inputs=tampered_inputs,
+                    native_sidecar_source_revision=SOURCE_REVISION,
+                )
+            self.assertEqual(release_path.read_bytes(), before_release)
+            self.assertEqual(tree_bytes(artifact_dir), before_artifacts)
+
+    def test_same_revision_new_version_records_identical_sidecars(self) -> None:
+        """A new SemVer at the retained revision is recorded when its sidecars match the retained Beta's."""
+
+        with tempfile.TemporaryDirectory(prefix="xsec-native-beta-identical-sidecars-") as directory:
+            root = Path(directory)
+            source = write_attack_path_source(root)
+            output = root / "factory" / ".xsec-factory" / "snapshots" / PLUGIN_ID
+            inputs = sidecar_inputs(root)
+            build_market.build_plugin(
+                source,
+                output,
+                native_sidecar_inputs=inputs,
+                native_sidecar_source_revision=SOURCE_REVISION,
+            )
+
+            manifest_path = source / "plugin.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["version"] = "2.0.1"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertLogs("build_market", level="INFO") as logs:
+                build_market.build_plugin(
+                    source,
+                    output,
+                    native_sidecar_inputs=inputs,
+                    native_sidecar_source_revision=SOURCE_REVISION,
+                )
+            recorded_lines = [line for line in logs.output if f"recorded fresh native artifact: {PLUGIN_ID} 2.0.1 " in line]
+            self.assertEqual(len(recorded_lines), len(native_sidecars.ATTACK_PATH_RECIPE.targets))
+
+            after = json.loads((output / ".xsec-market" / "releases.json").read_text(encoding="utf-8"))
+            self.assertEqual([item["version"] for item in after["releases"]], [PLUGIN_VERSION, "2.0.1"])
+            moved_release = after["releases"][1]
+            self.assertEqual(after["channels"]["beta"], {"releaseId": moved_release["releaseId"]})
+            self.assertEqual(moved_release["nativeSidecarProvenance"]["source"]["revision"], SOURCE_REVISION)
+            self.assertEqual(
+                {target["rustTarget"]: target["sha256"] for target in moved_release["nativeSidecarProvenance"]["targets"]},
+                {rust_target: build_market.sha256(path) for (_, rust_target), path in inputs.items()},
+            )
+
+    def test_keep_path_requires_the_retained_artifact_to_embed_its_provenance_sidecar(self) -> None:
+        """Keeping the retained Beta must not rest on a package whose sidecar its provenance does not record."""
+
+        with tempfile.TemporaryDirectory(prefix="xsec-native-beta-anchor-") as directory:
+            root = Path(directory)
+            source = write_attack_path_source(root)
+            output = root / "factory" / ".xsec-factory" / "snapshots" / PLUGIN_ID
+            build_market.build_plugin(
+                source,
+                output,
+                native_sidecar_inputs=sidecar_inputs(root),
+                native_sidecar_source_revision=SOURCE_REVISION,
+            )
+            release = json.loads((output / ".xsec-market" / "releases.json").read_text(encoding="utf-8"))
+            beta = build_market.selected_beta_record(release)
+            assert beta is not None
+            retained_provenance = beta["nativeSidecarProvenance"]
+            artifact_dir = output / ".xsec-market" / "artifacts"
+            recipe = native_sidecars.recipe_for_source(PLUGIN_ID, source)
+            rebuilt_root = root / "rebuilt"
+            rebuilt_root.mkdir()
+            rebuilt_inputs = sidecar_inputs(rebuilt_root)
+            for binary in rebuilt_inputs.values():
+                binary.write_bytes(b"a different sidecar at the same revision\n")
+            candidates = build_market.build_candidate_artifacts(
+                source,
+                PLUGIN_ID,
+                PLUGIN_VERSION,
+                rebuilt_inputs,
+                {},
+                recipe,
+            )
+
+            self.assertIs(
+                build_market.keep_retained_native_beta(
+                    PLUGIN_ID,
+                    recipe,
+                    PLUGIN_VERSION,
+                    beta["engines"],
+                    candidates,
+                    beta,
+                    retained_provenance,
+                    artifact_dir,
+                ),
+                beta,
+            )
+            tampered = json.loads(json.dumps(retained_provenance))
+            tampered["targets"][0]["sha256"] = "f" * 64
+            with self.assertRaisesRegex(ValueError, "retained native artifact sidecar does not match its provenance"):
+                build_market.keep_retained_native_beta(
+                    PLUGIN_ID,
+                    recipe,
+                    PLUGIN_VERSION,
+                    beta["engines"],
+                    candidates,
+                    beta,
+                    tampered,
+                    artifact_dir,
+                )
+
+    def test_same_revision_refuses_a_non_sidecar_change(self) -> None:
+        """Fresh sidecars do not excuse source drift: the rest of the package must match the retained Beta."""
+
+        with tempfile.TemporaryDirectory(prefix="xsec-native-beta-source-drift-") as directory:
             root = Path(directory)
             source = write_attack_path_source(root)
             output = root / "factory" / ".xsec-factory" / "snapshots" / PLUGIN_ID
@@ -598,24 +780,187 @@ class NativeSidecarFactoryTests(unittest.TestCase):
             )
             release_path = output / ".xsec-market" / "releases.json"
             before = release_path.read_bytes()
+            (source / "skills" / "attack-path" / "SKILL.md").write_text("# Changed\n", encoding="utf-8")
 
-            manifest_path = source / "plugin.json"
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            manifest["version"] = "2.0.1"
-            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-            moved_root = root / "moved"
-            moved_root.mkdir()
-            moved_inputs = sidecar_inputs(moved_root)
-            for binary in moved_inputs.values():
-                binary.write_bytes(b"a different sidecar at the same revision\n")
-
-            # Only the global revision is passed, so the same-revision contract
-            # must still refuse sidecars that do not reproduce the retained ones.
-            with self.assertRaisesRegex(ValueError, "retained native Beta sidecars do not match"):
+            with self.assertRaisesRegex(ValueError, "fresh native package differs from retained"):
                 build_market.build_plugin(
                     source,
                     output,
-                    native_sidecar_inputs=moved_inputs,
+                    native_sidecar_inputs=sidecar_inputs(root),
+                    native_sidecar_source_revision=SOURCE_REVISION,
+                )
+            self.assertEqual(release_path.read_bytes(), before)
+
+    def test_same_revision_refuses_a_manifest_change(self) -> None:
+        """Fresh sidecars do not excuse manifest drift: plugin.json is outside the sidecar and must match the retained Beta."""
+
+        with tempfile.TemporaryDirectory(prefix="xsec-native-beta-manifest-drift-") as directory:
+            root = Path(directory)
+            source = write_attack_path_source(root)
+            output = root / "factory" / ".xsec-factory" / "snapshots" / PLUGIN_ID
+            build_market.build_plugin(
+                source,
+                output,
+                native_sidecar_inputs=sidecar_inputs(root),
+                native_sidecar_source_revision=SOURCE_REVISION,
+            )
+            release_path = output / ".xsec-market" / "releases.json"
+            before = release_path.read_bytes()
+            manifest_path = source / "plugin.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["description"] = "Changed description at the same version."
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "fresh native package differs from retained"):
+                build_market.build_plugin(
+                    source,
+                    output,
+                    native_sidecar_inputs=sidecar_inputs(root),
+                    native_sidecar_source_revision=SOURCE_REVISION,
+                )
+            self.assertEqual(release_path.read_bytes(), before)
+
+    def test_same_revision_refuses_an_added_member(self) -> None:
+        """Fresh sidecars do not excuse a new package member: the member set must match the retained Beta."""
+
+        with tempfile.TemporaryDirectory(prefix="xsec-native-beta-added-member-") as directory:
+            root = Path(directory)
+            source = write_attack_path_source(root)
+            output = root / "factory" / ".xsec-factory" / "snapshots" / PLUGIN_ID
+            build_market.build_plugin(
+                source,
+                output,
+                native_sidecar_inputs=sidecar_inputs(root),
+                native_sidecar_source_revision=SOURCE_REVISION,
+            )
+            release_path = output / ".xsec-market" / "releases.json"
+            before = release_path.read_bytes()
+            (source / "skills" / "attack-path" / "EXTRA.md").write_text("# Extra\n", encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "fresh native package differs from retained"):
+                build_market.build_plugin(
+                    source,
+                    output,
+                    native_sidecar_inputs=sidecar_inputs(root),
+                    native_sidecar_source_revision=SOURCE_REVISION,
+                )
+            self.assertEqual(release_path.read_bytes(), before)
+
+    def test_same_revision_refuses_a_removed_member(self) -> None:
+        """Fresh sidecars do not excuse a dropped package member: the member set must match the retained Beta."""
+
+        with tempfile.TemporaryDirectory(prefix="xsec-native-beta-removed-member-") as directory:
+            root = Path(directory)
+            source = write_attack_path_source(root)
+            extra = source / "skills" / "attack-path" / "EXTRA.md"
+            extra.write_text("# Extra\n", encoding="utf-8")
+            output = root / "factory" / ".xsec-factory" / "snapshots" / PLUGIN_ID
+            build_market.build_plugin(
+                source,
+                output,
+                native_sidecar_inputs=sidecar_inputs(root),
+                native_sidecar_source_revision=SOURCE_REVISION,
+            )
+            release_path = output / ".xsec-market" / "releases.json"
+            before = release_path.read_bytes()
+            extra.unlink()
+
+            with self.assertRaisesRegex(ValueError, "fresh native package differs from retained"):
+                build_market.build_plugin(
+                    source,
+                    output,
+                    native_sidecar_inputs=sidecar_inputs(root),
+                    native_sidecar_source_revision=SOURCE_REVISION,
+                )
+            self.assertEqual(release_path.read_bytes(), before)
+
+    def test_same_revision_refuses_changed_engines(self) -> None:
+        """A same-revision rebuild cannot move the engine range of a retained SemVer."""
+
+        with tempfile.TemporaryDirectory(prefix="xsec-native-beta-engines-") as directory:
+            root = Path(directory)
+            source = write_attack_path_source(root)
+            output = root / "factory" / ".xsec-factory" / "snapshots" / PLUGIN_ID
+            build_market.build_plugin(
+                source,
+                output,
+                native_sidecar_inputs=sidecar_inputs(root),
+                native_sidecar_source_revision=SOURCE_REVISION,
+            )
+            manifest_path = source / "plugin.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["extensions"]["com.xsec.desktop"]["engines"]["xsec"] = ">=0.2.0"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "already contains immutable content for version 2.0.0"):
+                build_market.build_plugin(
+                    source,
+                    output,
+                    native_sidecar_inputs=sidecar_inputs(root),
+                    native_sidecar_source_revision=SOURCE_REVISION,
+                )
+
+    def test_same_revision_refuses_a_tampered_retained_artifact(self) -> None:
+        """The retained package is checked against its release record before it is kept."""
+
+        with tempfile.TemporaryDirectory(prefix="xsec-native-beta-tampered-") as directory:
+            root = Path(directory)
+            source = write_attack_path_source(root)
+            output = root / "factory" / ".xsec-factory" / "snapshots" / PLUGIN_ID
+            build_market.build_plugin(
+                source,
+                output,
+                native_sidecar_inputs=sidecar_inputs(root),
+                native_sidecar_source_revision=SOURCE_REVISION,
+            )
+            release_path = output / ".xsec-market" / "releases.json"
+            before = release_path.read_bytes()
+            recorded = json.loads(before)["releases"][0]["artifacts"][0]
+            tampered_path = output / ".xsec-market" / recorded["url"]
+            tampered_path.write_bytes(b"tampered retained artifact\n")
+
+            rebuilt_root = root / "rebuilt"
+            rebuilt_root.mkdir()
+            rebuilt_inputs = sidecar_inputs(rebuilt_root)
+            for binary in rebuilt_inputs.values():
+                binary.write_bytes(b"a different sidecar at the same revision\n")
+            with self.assertRaisesRegex(ValueError, "retained native artifact does not match its release record"):
+                build_market.build_plugin(
+                    source,
+                    output,
+                    native_sidecar_inputs=rebuilt_inputs,
+                    native_sidecar_source_revision=SOURCE_REVISION,
+                )
+            self.assertEqual(release_path.read_bytes(), before)
+
+    def test_same_revision_refuses_a_missing_retained_artifact(self) -> None:
+        """A retained package that is gone cannot be validated, so the same-version rebuild is refused."""
+
+        with tempfile.TemporaryDirectory(prefix="xsec-native-beta-missing-") as directory:
+            root = Path(directory)
+            source = write_attack_path_source(root)
+            output = root / "factory" / ".xsec-factory" / "snapshots" / PLUGIN_ID
+            build_market.build_plugin(
+                source,
+                output,
+                native_sidecar_inputs=sidecar_inputs(root),
+                native_sidecar_source_revision=SOURCE_REVISION,
+            )
+            release_path = output / ".xsec-market" / "releases.json"
+            before = release_path.read_bytes()
+            recorded = json.loads(before)["releases"][0]["artifacts"][0]
+            (output / ".xsec-market" / recorded["url"]).unlink()
+
+            rebuilt_root = root / "rebuilt"
+            rebuilt_root.mkdir()
+            rebuilt_inputs = sidecar_inputs(rebuilt_root)
+            for binary in rebuilt_inputs.values():
+                binary.write_bytes(b"a different sidecar at the same revision\n")
+            with self.assertRaisesRegex(ValueError, "retained native artifact is missing"):
+                build_market.build_plugin(
+                    source,
+                    output,
+                    native_sidecar_inputs=rebuilt_inputs,
                     native_sidecar_source_revision=SOURCE_REVISION,
                 )
             self.assertEqual(release_path.read_bytes(), before)
@@ -657,8 +1002,8 @@ class NativeSidecarFactoryTests(unittest.TestCase):
             self.assertEqual(after["channels"]["beta"], {"releaseId": moved_release["releaseId"]})
             self.assertEqual(moved_release["nativeSidecarProvenance"]["source"]["revision"], new_revision)
 
-    def test_preflight_holds_a_global_revision_to_the_retained_beta(self) -> None:
-        """The preflight applies the same-revision contract before any build writes."""
+    def test_preflight_accepts_fresh_sidecars_at_the_retained_revision(self) -> None:
+        """The preflight holds the retained contract at the same revision; sidecar bytes may differ only for the kept SemVer."""
 
         with tempfile.TemporaryDirectory(prefix="xsec-native-preflight-global-") as directory:
             root = Path(directory)
@@ -689,18 +1034,28 @@ class NativeSidecarFactoryTests(unittest.TestCase):
                     False,
                 )
 
-                # The snapshot now declares 2.0.1, built with only a global revision
-                # equal to the retained one. Different sidecar bytes must be refused.
-                manifest_path = snapshot / "plugin.json"
-                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-                manifest["version"] = "2.0.1"
-                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                # The kept SemVer 2.0.0 may carry different sidecar bytes: it publishes nothing new.
                 rebuilt = root / "rebuilt"
                 rebuilt.mkdir()
                 rebuilt_inputs = sidecar_inputs(rebuilt)
                 for binary in rebuilt_inputs.values():
                     binary.write_bytes(b"a different sidecar at the same revision\n")
-                with self.assertRaisesRegex(ValueError, "retained native Beta sidecars do not match"):
+                build_market.preflight_native_sidecars(
+                    [entry],
+                    rebuilt_inputs,
+                    {},
+                    SOURCE_REVISION,
+                    {},
+                    False,
+                )
+
+                # The snapshot now declares 2.0.1 at the retained revision. A new SemVer
+                # publishes its sidecars, so different bytes are refused and identical bytes pass.
+                manifest_path = snapshot / "plugin.json"
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                manifest["version"] = "2.0.1"
+                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, f"retained native Beta sidecars do not match {PLUGIN_ID}"):
                     build_market.preflight_native_sidecars(
                         [entry],
                         rebuilt_inputs,
@@ -709,6 +1064,14 @@ class NativeSidecarFactoryTests(unittest.TestCase):
                         {},
                         False,
                     )
+                build_market.preflight_native_sidecars(
+                    [entry],
+                    sidecar_inputs(reproduced),
+                    {},
+                    SOURCE_REVISION,
+                    {},
+                    False,
+                )
             self.assertEqual(release_path.read_bytes(), before)
 
     def test_retained_native_beta_reconciliation_reuses_immutable_sidecars(self) -> None:
@@ -746,7 +1109,7 @@ class NativeSidecarFactoryTests(unittest.TestCase):
                     native_sidecar_inputs=rebuilt_inputs,
                     native_sidecar_source_revision="b" * 40,
                 )
-            with self.assertRaisesRegex(ValueError, "retained native Beta sidecars do not match"):
+            with self.assertLogs("build_market", level="INFO") as logs:
                 build_market.build_plugin(
                     source,
                     output,
@@ -754,6 +1117,8 @@ class NativeSidecarFactoryTests(unittest.TestCase):
                     native_sidecar_source_revision="b" * 40,
                     native_sidecar_source_revisions={PLUGIN_ID: SOURCE_REVISION},
                 )
+            self.assertIn(f"retained Beta {PLUGIN_VERSION} kept, fresh bytes not recorded", "\n".join(logs.output))
+            self.assertEqual(release_path.read_bytes(), preserved_release_bytes)
 
             registration = replace(native_registration(), source_path=PurePosixPath("."))
             retained = factory.reconcile_retained_native_beta(
@@ -1107,6 +1472,127 @@ class NativeSidecarFactoryTests(unittest.TestCase):
             build_market.write_zip(invalid, artifact)
             with self.assertRaisesRegex(validate_market.MarketplaceValidationError, "must declare attack-path"):
                 validate_market.validate_archive(artifact, PLUGIN_ID, PLUGIN_VERSION, os_name="macos", arch="aarch64")
+
+
+def zip_bytes(members: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as package:
+        for name, data in members.items():
+            package.writestr(name, data)
+    return buffer.getvalue()
+
+
+def native_contract(
+    *,
+    revision: str = SOURCE_REVISION,
+    matrix: int = 2,
+    os_name: str = "linux",
+    runtime: str | None = None,
+    sidecar: str = "1" * 64,
+) -> dict[str, object]:
+    target: dict[str, object] = {
+        "rustTarget": "x86_64-unknown-linux-gnu",
+        "os": os_name,
+        "arch": "x86_64",
+        "sha256": sidecar,
+    }
+    if runtime is not None:
+        target["runtimeManifestSha256"] = runtime
+    return {
+        "source": {"repository": "xsec-labs/xsec-plugin-attack-path", "revision": revision},
+        "targetMatrixVersion": matrix,
+        "targets": [target],
+    }
+
+
+class NativeSidecarContractHelperTests(unittest.TestCase):
+    def test_contract_comparison_ignores_only_the_sidecar_digests(self) -> None:
+        build_market.require_same_native_contract(
+            PLUGIN_ID,
+            native_contract(sidecar="2" * 64),
+            native_contract(sidecar="1" * 64),
+        )
+
+    def test_contract_comparison_refuses_each_pinned_field(self) -> None:
+        retained = native_contract(runtime="3" * 64)
+        drifted = {
+            "source revision": native_contract(revision="b" * 40, runtime="3" * 64),
+            "target matrix": native_contract(matrix=1, runtime="3" * 64),
+            "target platform": native_contract(os_name="macos", runtime="3" * 64),
+            "runtime manifest": native_contract(runtime="4" * 64),
+            "runtime manifest removed": native_contract(),
+        }
+        for label, provenance in drifted.items():
+            with self.subTest(label), self.assertRaisesRegex(
+                ValueError,
+                f"{PLUGIN_ID}: source, target matrix, target platform or runtime manifest differs",
+            ):
+                build_market.require_same_native_contract(PLUGIN_ID, provenance, retained)
+
+    def test_retained_match_relaxes_sidecar_digests_only_for_the_kept_beta(self) -> None:
+        release = {
+            "channels": {"beta": {"releaseId": "r1"}},
+            "releases": [{"releaseId": "r1", "version": PLUGIN_VERSION}],
+        }
+        retained = native_contract(runtime="3" * 64)
+        new_sidecar = native_contract(runtime="3" * 64, sidecar="2" * 64)
+
+        build_market.require_retained_native_match(PLUGIN_ID, PLUGIN_VERSION, release, new_sidecar, retained)
+        with self.assertRaisesRegex(ValueError, f"retained native Beta sidecars do not match {PLUGIN_ID}"):
+            build_market.require_retained_native_match(PLUGIN_ID, "2.0.1", release, new_sidecar, retained)
+        build_market.require_retained_native_match(PLUGIN_ID, "2.0.1", release, retained, retained)
+        with self.assertRaisesRegex(ValueError, "target platform or runtime manifest differs"):
+            build_market.require_retained_native_match(
+                PLUGIN_ID,
+                PLUGIN_VERSION,
+                release,
+                native_contract(runtime="4" * 64),
+                retained,
+            )
+
+    def test_native_package_digests_split_the_sidecar_from_the_other_members(self) -> None:
+        package = zip_bytes({"bin/attack-path-mcp": b"sidecar\n", "skills/attack-path/SKILL.md": b"# Attack path\n"})
+
+        sidecar_digest, members = build_market.native_package_digests(package, "bin/attack-path-mcp")
+
+        self.assertEqual(sidecar_digest, build_market.sha256(b"sidecar\n"))
+        self.assertEqual(members, {"skills/attack-path/SKILL.md": build_market.sha256(b"# Attack path\n")})
+
+    def test_native_package_must_embed_its_sidecar(self) -> None:
+        package = zip_bytes({"skills/attack-path/SKILL.md": b"# Attack path\n"})
+
+        with self.assertRaisesRegex(ValueError, "native package lacks its sidecar bin/attack-path-mcp"):
+            build_market.native_package_digests(package, "bin/attack-path-mcp")
+
+    def test_fresh_candidates_must_embed_the_sidecar_their_provenance_records(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="xsec-native-fresh-candidates-") as directory:
+            root = Path(directory)
+            source = write_attack_path_source(root)
+            inputs = sidecar_inputs(root)
+            recipe = native_sidecars.recipe_for_source(PLUGIN_ID, source)
+            provenance = build_market.native_sidecar_provenance(recipe, inputs, {}, SOURCE_REVISION)
+            candidates = build_market.build_candidate_artifacts(source, PLUGIN_ID, PLUGIN_VERSION, inputs, {}, recipe)
+            build_market.validate_fresh_native_candidates(PLUGIN_ID, recipe, provenance, candidates)
+
+            target = recipe.targets[0]
+            sidecar = native_sidecars.archive_path_for(recipe, target).as_posix()
+            artifact, _ = candidates[0]
+            tampered = [(artifact, zip_bytes({sidecar: b"tampered sidecar\n"})), *candidates[1:]]
+            with self.assertRaisesRegex(
+                ValueError,
+                f"fresh native sidecar does not match its provenance: {PLUGIN_ID}@{target.rust_target}",
+            ):
+                build_market.validate_fresh_native_candidates(PLUGIN_ID, recipe, provenance, tampered)
+
+    def test_selected_beta_record_follows_the_beta_pointer(self) -> None:
+        release = {
+            "channels": {"beta": {"releaseId": "r2"}},
+            "releases": [{"releaseId": "r1", "version": "1.0.0"}, {"releaseId": "r2", "version": "2.0.0"}],
+        }
+        self.assertEqual(build_market.selected_beta_record(release), {"releaseId": "r2", "version": "2.0.0"})
+
+        release["channels"] = {"beta": None}
+        self.assertIsNone(build_market.selected_beta_record(release))
 
 
 if __name__ == "__main__":
