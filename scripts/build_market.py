@@ -787,7 +787,7 @@ def build_plugin(
         source_revision,
     )
     if retained_provenance is not None:
-        require_same_native_contract(plugin_id, provenance, retained_provenance)
+        require_retained_native_match(plugin_id, version, release, provenance, retained_provenance)
     candidates = build_candidate_artifacts(
         source_plugin_dir,
         plugin_id,
@@ -815,6 +815,7 @@ def build_plugin(
             engines,
             candidates,
             retained_beta,
+            retained_provenance,
             artifact_dir,
         )
     else:
@@ -897,13 +898,11 @@ def retained_native_beta_contract(
 
     A native Beta pins its sidecars to the plugin source revision that built
     them. Rebuilding that revision must reproduce the retained source, target
-    matrix, target platforms and runtime manifest. The per-target sidecar
-    digests are not compared, because PyInstaller output differs between
-    builds; each freshly built sidecar is instead validated against its own
-    provenance (see validate_fresh_native_candidates). A different revision
-    returns no retained provenance: it is a new native build, the Beta pointer
-    moves to its release, and the retained release stays in the append-only
-    history.
+    matrix, target platforms and runtime manifest. Whether the per-target
+    sidecar digests must match as well depends on the SemVer (see
+    require_retained_native_match). A different revision returns no retained
+    provenance: it is a new native build, the Beta pointer moves to its
+    release, and the retained release stays in the append-only history.
     """
 
     if recipe is None or source_revision is None:
@@ -954,6 +953,29 @@ def require_same_native_contract(plugin_id: str, provenance: dict[str, object], 
         )
 
 
+def require_retained_native_match(
+    plugin_id: str,
+    version: str,
+    release: dict[str, object],
+    provenance: dict[str, object],
+    retained: dict[str, object],
+) -> None:
+    """Hold a same-revision rebuild to the retained provenance.
+
+    Only a rebuild of the retained Beta's own SemVer may differ in sidecar
+    digests, because keep_retained_native_beta then records nothing new. Any
+    other SemVer publishes its sidecars, so its whole provenance, including
+    every per-target sidecar digest, must equal the retained one: the only
+    sidecar bytes it can publish are the ones the retained release anchors.
+    """
+
+    beta = selected_beta_record(release)
+    if beta is not None and beta.get("version") == version:
+        require_same_native_contract(plugin_id, provenance, retained)
+    elif provenance != retained:
+        raise ValueError(f"retained native Beta sidecars do not match {plugin_id}")
+
+
 def selected_beta_record(release: dict[str, object]) -> dict[str, object] | None:
     channels = release.get("channels")
     beta = channels.get("beta") if isinstance(channels, dict) else None
@@ -992,7 +1014,11 @@ def validate_fresh_native_candidates(
     provenance: dict[str, object],
     candidates: list[tuple[dict[str, str], bytes]],
 ) -> None:
-    """Check that each freshly built package embeds the sidecar its provenance records."""
+    """Check that each freshly built package embeds the sidecar bytes its build input hashed.
+
+    This proves packaging integrity only. It does not anchor the sidecar to a
+    published release: require_retained_native_match and keep_retained_native_beta do.
+    """
 
     for target, provenance_target, (_, payload) in zip(recipe.targets, provenance["targets"], candidates, strict=True):
         sidecar = archive_path_for(recipe, target).as_posix()
@@ -1000,7 +1026,7 @@ def validate_fresh_native_candidates(
         if digest != provenance_target["sha256"]:
             raise ValueError(f"fresh native sidecar does not match its provenance: {plugin_id}@{target.rust_target}")
         LOGGER.info(
-            "validated fresh native sidecar against its provenance: %s@%s %s/%s sha256=%s",
+            "packaged fresh native sidecar matches its build input: %s@%s %s/%s sha256=%s",
             plugin_id,
             target.rust_target,
             target.os_name,
@@ -1016,13 +1042,16 @@ def keep_retained_native_beta(
     engines: dict[str, str],
     candidates: list[tuple[dict[str, str], bytes]],
     beta: dict[str, object],
+    retained_provenance: dict[str, object],
     artifact_dir: Path,
 ) -> dict[str, object]:
-    """Keep a retained Beta whose SemVer a same-revision rebuild reproduces outside its sidecars.
+    """Keep the retained Beta when a rebuild of its own SemVer reproduces it outside its sidecars.
 
     Every fresh package must match its retained package except for the sidecar,
-    so source, manifest and skills stay pinned. The fresh sidecar bytes are not
-    recorded: the retained version keeps its original bytes.
+    so source, manifest and skills stay pinned. Each retained package must embed
+    the sidecar its provenance records, so the kept bytes stay anchored. The
+    fresh sidecar bytes are not recorded: the retained version keeps its
+    original bytes.
     """
 
     retained_artifacts = beta.get("artifacts")
@@ -1032,6 +1061,7 @@ def keep_retained_native_beta(
     fresh_keys = {(artifact["os"], artifact["arch"]) for artifact, _ in candidates}
     if len(retained) != len(retained_artifacts) or retained.keys() != fresh_keys:
         raise immutable_version_error(plugin_id, version)
+    anchored_sidecars = {item["rustTarget"]: item["sha256"] for item in retained_provenance["targets"]}
     for target, (artifact, payload) in zip(recipe.targets, candidates, strict=True):
         record = retained[(artifact["os"], artifact["arch"])]
         retained_path = path_below(artifact_dir, Path(str(record.get("url"))).name, "artifact path")
@@ -1043,6 +1073,8 @@ def keep_retained_native_beta(
         sidecar = archive_path_for(recipe, target).as_posix()
         fresh_sidecar, fresh_members = native_package_digests(payload, sidecar)
         retained_sidecar, retained_members = native_package_digests(retained_payload, sidecar)
+        if retained_sidecar != anchored_sidecars.get(target.rust_target):
+            raise ValueError(f"retained native artifact sidecar does not match its provenance: {retained_path}")
         if fresh_members != retained_members:
             raise ValueError(
                 f"fresh native package differs from retained {plugin_id} artifact outside its sidecar: {target.rust_target}"
@@ -1091,10 +1123,8 @@ def preflight_native_sidecars(
     native_plugin_ids = set()
     for entry in entries:
         plugin_dir = source_plugin_dir(entry)
-        plugin_id = safe_artifact_component(
-            json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8")).get("name"),
-            "plugin manifest name",
-        )
+        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+        plugin_id = safe_artifact_component(manifest.get("name"), "plugin manifest name")
         release = load_release_document(plugin_dir / ".xsec-market" / "releases.json", plugin_id)
         # Same rule as build_plugin: one effective revision per plugin.
         plugin_source_revision = source_revisions.get(plugin_id, source_revision)
@@ -1114,7 +1144,8 @@ def preflight_native_sidecars(
                 plugin_source_revision,
             )
             if retained_provenance is not None:
-                require_same_native_contract(plugin_id, provenance, retained_provenance)
+                plugin_version = safe_artifact_component(manifest.get("version"), "plugin manifest version")
+                require_retained_native_match(plugin_id, plugin_version, release, provenance, retained_provenance)
     unexpected = {plugin_id for plugin_id, _ in native_inputs} - native_plugin_ids
     if unexpected:
         raise ValueError(f"native sidecar inputs do not match a native MCP plugin: {sorted(unexpected)[0]}")
