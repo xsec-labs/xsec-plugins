@@ -791,6 +791,89 @@ class NativeSidecarFactoryTests(unittest.TestCase):
                 )
             self.assertEqual(release_path.read_bytes(), before)
 
+    def test_same_revision_refuses_a_manifest_change(self) -> None:
+        """Fresh sidecars do not excuse manifest drift: plugin.json is outside the sidecar and must match the retained Beta."""
+
+        with tempfile.TemporaryDirectory(prefix="xsec-native-beta-manifest-drift-") as directory:
+            root = Path(directory)
+            source = write_attack_path_source(root)
+            output = root / "factory" / ".xsec-factory" / "snapshots" / PLUGIN_ID
+            build_market.build_plugin(
+                source,
+                output,
+                native_sidecar_inputs=sidecar_inputs(root),
+                native_sidecar_source_revision=SOURCE_REVISION,
+            )
+            release_path = output / ".xsec-market" / "releases.json"
+            before = release_path.read_bytes()
+            manifest_path = source / "plugin.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["description"] = "Changed description at the same version."
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "fresh native package differs from retained"):
+                build_market.build_plugin(
+                    source,
+                    output,
+                    native_sidecar_inputs=sidecar_inputs(root),
+                    native_sidecar_source_revision=SOURCE_REVISION,
+                )
+            self.assertEqual(release_path.read_bytes(), before)
+
+    def test_same_revision_refuses_an_added_member(self) -> None:
+        """Fresh sidecars do not excuse a new package member: the member set must match the retained Beta."""
+
+        with tempfile.TemporaryDirectory(prefix="xsec-native-beta-added-member-") as directory:
+            root = Path(directory)
+            source = write_attack_path_source(root)
+            output = root / "factory" / ".xsec-factory" / "snapshots" / PLUGIN_ID
+            build_market.build_plugin(
+                source,
+                output,
+                native_sidecar_inputs=sidecar_inputs(root),
+                native_sidecar_source_revision=SOURCE_REVISION,
+            )
+            release_path = output / ".xsec-market" / "releases.json"
+            before = release_path.read_bytes()
+            (source / "skills" / "attack-path" / "EXTRA.md").write_text("# Extra\n", encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "fresh native package differs from retained"):
+                build_market.build_plugin(
+                    source,
+                    output,
+                    native_sidecar_inputs=sidecar_inputs(root),
+                    native_sidecar_source_revision=SOURCE_REVISION,
+                )
+            self.assertEqual(release_path.read_bytes(), before)
+
+    def test_same_revision_refuses_a_removed_member(self) -> None:
+        """Fresh sidecars do not excuse a dropped package member: the member set must match the retained Beta."""
+
+        with tempfile.TemporaryDirectory(prefix="xsec-native-beta-removed-member-") as directory:
+            root = Path(directory)
+            source = write_attack_path_source(root)
+            extra = source / "skills" / "attack-path" / "EXTRA.md"
+            extra.write_text("# Extra\n", encoding="utf-8")
+            output = root / "factory" / ".xsec-factory" / "snapshots" / PLUGIN_ID
+            build_market.build_plugin(
+                source,
+                output,
+                native_sidecar_inputs=sidecar_inputs(root),
+                native_sidecar_source_revision=SOURCE_REVISION,
+            )
+            release_path = output / ".xsec-market" / "releases.json"
+            before = release_path.read_bytes()
+            extra.unlink()
+
+            with self.assertRaisesRegex(ValueError, "fresh native package differs from retained"):
+                build_market.build_plugin(
+                    source,
+                    output,
+                    native_sidecar_inputs=sidecar_inputs(root),
+                    native_sidecar_source_revision=SOURCE_REVISION,
+                )
+            self.assertEqual(release_path.read_bytes(), before)
+
     def test_same_revision_refuses_changed_engines(self) -> None:
         """A same-revision rebuild cannot move the engine range of a retained SemVer."""
 

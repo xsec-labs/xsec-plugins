@@ -119,7 +119,7 @@ native 重建可以不与已保留的 Beta sidecar 逐字节相同，但这一�
 
 - 源码 revision、`targetMatrixVersion`、每个 target 的 Rust target、OS 与架构，以及打包 runtime 的
   `runtimeManifestSha256` 必须与已保留的 Beta provenance 一致，否则拒绝。
-- 每个新构建的 sidecar 都必须与其自身 provenance 记录的 SHA-256 一致，否则拒绝。
+- 每个新构建的 sidecar 的打包内容必须与其构建输入一致，否则拒绝。这只是打包完整性检查，不能证明字节来源。
 - 与已保留 Beta 相同 SemVer 的重建：已保留的 artifact 必须仍与 release record 的 SHA-256 一致，其内嵌的
   sidecar 必须与已保留 provenance 记录的 SHA-256 一致，且除 sidecar 外的包内文件（manifest、Skills、
   frontend 与 MCP 配置）必须与新构建逐项一致，否则拒绝。通过校验后，新 sidecar 字节只做校验、不写入

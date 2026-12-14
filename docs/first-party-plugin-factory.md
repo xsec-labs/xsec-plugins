@@ -45,7 +45,7 @@ Source App 只获得本次候选涉及仓库的 Contents read 权限。Factory �
 快照校验拒绝路径逃逸、符号链接、无效 manifest、缺失 entrypoint 和不兼容平台文件。
 原生 MCP 的构建输入、Rust target、binary digest 与 artifact digest 必须能对应到固定
 Desktop revision，见[运行时合约](agent-plugins-runtime-contract.md)。同一 revision 的重建只在
-已保留 Beta 的 SemVer 上放松 sidecar 比对：新 sidecar 只校验其打包内容与自身 provenance 一致，
+已保留 Beta 的 SemVer 上放松 sidecar 比对：新 sidecar 只校验其打包内容与自身构建输入一致（打包完整性检查，不能证明字节来源），
 已保留的 artifact 仍须通过校验，新字节不写入已发布的版本。以其他 SemVer 发布时，整个 provenance
 （含 sidecar 摘要）必须与已保留的 Beta 一致，因此新的 sidecar 字节须随新的 source revision 发布。
 
