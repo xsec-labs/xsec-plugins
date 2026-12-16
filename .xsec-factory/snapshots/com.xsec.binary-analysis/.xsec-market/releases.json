@@ -182,7 +182,6 @@
           "repository": "xsec-labs/xsec-plugin-binary-analysis",
           "revision": "2fe3366d8e38577801338422c5b928f4ad31cb45"
         },
-        "targetMatrixVersion": 2,
         "targets": [
           {
             "rustTarget": "aarch64-apple-darwin",
@@ -212,13 +211,85 @@
             "sha256": "9321fcb9a5cf418d673e072520773b33c84f3ffcf5011aa0394280eb3cc377b6",
             "runtimeManifestSha256": "7e3ebc6a08364f891a5b716170929dfe18e1453b8ebaba447c043c4b8e764937"
           }
+        ],
+        "targetMatrixVersion": 2
+      }
+    },
+    {
+      "releaseId": "sha256-90d8b88adc80c6648c8fff91d675c4baef39c957a93ebee97c5f33e4b0513e10",
+      "version": "0.2.3",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^1.5.0"
+      },
+      "artifacts": [
+        {
+          "os": "macos",
+          "arch": "aarch64",
+          "url": "artifacts/com.xsec.binary-analysis-0.2.3-sha256-02849f386671b2e9-macos-aarch64.xsec-plugin",
+          "sha256": "02849f386671b2e981d72cc3240d9a55990da3452c236015da7b64c16b2d43f1"
+        },
+        {
+          "os": "macos",
+          "arch": "x86_64",
+          "url": "artifacts/com.xsec.binary-analysis-0.2.3-sha256-6dde029aabedf4f6-macos-x86_64.xsec-plugin",
+          "sha256": "6dde029aabedf4f6c9c82f0daf28cc733ca89b308299eb48b52bfdbc52dac941"
+        },
+        {
+          "os": "linux",
+          "arch": "x86_64",
+          "url": "artifacts/com.xsec.binary-analysis-0.2.3-sha256-0dc7f00b84371cbe-linux-x86_64.xsec-plugin",
+          "sha256": "0dc7f00b84371cbe33c9abad99520363a188535ba61591453eeabdc4512c2fbb"
+        },
+        {
+          "os": "windows",
+          "arch": "x86_64",
+          "url": "artifacts/com.xsec.binary-analysis-0.2.3-sha256-2c793d57e2123a53-windows-x86_64.xsec-plugin",
+          "sha256": "2c793d57e2123a5300b3a9178b2d16fb8cef33d35e9f50b89ef508350616f300"
+        }
+      ],
+      "nativeSidecarProvenance": {
+        "source": {
+          "repository": "xsec-labs/xsec-plugin-binary-analysis",
+          "revision": "ed25c52b10a2866c2eee3f3ba6590981a9bb705e"
+        },
+        "targetMatrixVersion": 2,
+        "targets": [
+          {
+            "rustTarget": "aarch64-apple-darwin",
+            "os": "macos",
+            "arch": "aarch64",
+            "sha256": "583d1e0e5d16197f742da486d62361000ce19fd813ae65f5d29aaf3f5d69d75a",
+            "runtimeManifestSha256": "52e908de5bb19526c98bc18a82c7698b767c31463445a0be62bca880bd416e79"
+          },
+          {
+            "rustTarget": "x86_64-apple-darwin",
+            "os": "macos",
+            "arch": "x86_64",
+            "sha256": "dbf16a6ecbc9d59dd36ed0806ccab43e8144e1dbd1c61bd8f01c3f4342cb19ac",
+            "runtimeManifestSha256": "b01f9c24ffa8bf86b5a10c0dec95e3c6a59abebe1dd7e50d08bcedc9d492062d"
+          },
+          {
+            "rustTarget": "x86_64-unknown-linux-gnu",
+            "os": "linux",
+            "arch": "x86_64",
+            "sha256": "602ec4d9a79a04e0037cef7f2796bb3ecc2acc4999cf0dc9cfb4dc09b6cd1695",
+            "runtimeManifestSha256": "bd623d965f9e3855061add4e7b09a337ec4b2a98597fc047a81f612a4ec3b2c0"
+          },
+          {
+            "rustTarget": "x86_64-pc-windows-msvc",
+            "os": "windows",
+            "arch": "x86_64",
+            "sha256": "5e40b265b46bb0d9f7d27bca1d0effc850f8406ff412fb8c97863b6d05413dd2",
+            "runtimeManifestSha256": "38e35778f0e9df440130d89e6a79f37eaa2a312b14a8343947b0e7f544f70cdd"
+          }
         ]
       }
     }
   ],
   "channels": {
     "beta": {
-      "releaseId": "sha256-39dfd97b17ae7516ccae6b58380bb3257c1248f9502ae2d4b2f8ca27b9b956a1"
+      "releaseId": "sha256-90d8b88adc80c6648c8fff91d675c4baef39c957a93ebee97c5f33e4b0513e10"
     },
     "stable": null
   }
