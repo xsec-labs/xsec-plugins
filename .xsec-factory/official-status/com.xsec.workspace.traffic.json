@@ -9,18 +9,18 @@
       "beta": "refs/heads/main",
       "stable": "refs/heads/main"
     },
-    "betaSha": "c5ee134910e7ddbed33355710166083f2c416947",
+    "betaSha": "d74badf844ff233a5fa0db61f263a4c12884c291",
     "stableSha": null,
-    "mainGateSha": "c5ee134910e7ddbed33355710166083f2c416947"
+    "mainGateSha": "d74badf844ff233a5fa0db61f263a4c12884c291"
   },
   "release": {
-    "betaReleaseId": "sha256-171319664f8fa4529d1c99f8967425cacdd93dc47b87f4c613708a164365ca03",
+    "betaReleaseId": "sha256-b1cc658ecb016c978498bb32e6c210285c60f822281641d23bca744225571ee9",
     "stableReleaseId": null
   },
   "publication": {
     "state": "waiting_for_smoke",
-    "deliveryId": "47789014183.1",
-    "factoryRunUrl": "https://github.com/xsec-labs/xsec-plugins/actions/runs/47789014183",
+    "deliveryId": "50133361212.1",
+    "factoryRunUrl": "https://github.com/xsec-labs/xsec-plugins/actions/runs/50133361212",
     "smokeRunUrl": null,
     "marketplaceRevision": null
   }
