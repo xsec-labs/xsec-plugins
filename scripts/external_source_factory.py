@@ -703,18 +703,6 @@ def registration_for(root: Path, plugin_id: str, *, active: bool = True) -> Regi
     fail(f"official external plugin {identifier} is not registered")
 
 
-def reject_legacy_stable_promotion(root: Path, plugin_id: str) -> dict[str, str]:
-    """Keep the legacy Stable workflow from bypassing external main proof."""
-
-    identifier = safe_plugin_id(plugin_id)
-    if any(registration.plugin_id == identifier for registration in load_registry(root)):
-        fail(
-            f"registered external plugin {identifier} must use publish.yml with "
-            "channel=stable, source_sha and release_id"
-        )
-    return {"plugin_id": identifier, "legacy_stable_allowed": "true"}
-
-
 def prepare(root: Path, plugin_id: str, channel: str, source_sha: str) -> dict[str, str]:
     registration = registration_for(root, plugin_id)
     sha = safe_sha(source_sha)
@@ -796,74 +784,6 @@ def release_pointer(value: object, label: str) -> str | None:
     if not isinstance(identifier, str) or not RELEASE_ID_PATTERN.fullmatch(identifier):
         fail(f"{label}.releaseId must be canonical")
     return identifier
-
-
-def safe_delivery_key(value: object, label: str = "delivery key") -> str:
-    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,159}", value):
-        fail(f"{label} must be a bounded delivery identifier")
-    return value
-
-
-def prepare_reconcile_source(
-    root: Path,
-    *,
-    delivery_key: str,
-    plugin_id: str,
-    source_repository: str,
-    source_ref: str,
-    source_sha: str,
-) -> dict[str, str]:
-    """Validate Cloud's source-event payload before any source-network access.
-
-    The workflow still resolves the branch head itself after acquiring its
-    publication slot.  This parser only accepts a fully-bound allowlist
-    request, so untrusted delivery fields never decide a repository, ref or
-    Factory publication mode.
-    """
-
-    registration = registration_for(root, plugin_id)
-    if source_repository != registration.repository:
-        fail("reconcile source repository does not match the official registry")
-    ref = require_text(source_ref, "reconcile source ref", maximum=128)
-    channel = "beta" if ref == registration.beta_ref else "stable" if ref == registration.stable_ref else None
-    if channel is None:
-        fail("reconcile source ref does not match a registered beta or stable branch")
-    return {
-        "delivery_key": safe_delivery_key(delivery_key),
-        "plugin_id": registration.plugin_id,
-        "trust_tier": registration.trust_tier,
-        "source_repository": registration.repository,
-        "source_ref": ref,
-        "source_sha": safe_sha(source_sha, "reconcile source SHA"),
-        "beta_ref": registration.beta_ref,
-        "stable_ref": registration.stable_ref,
-        "channel": channel,
-    }
-
-
-def prepare_reconcile_smoke(
-    *,
-    delivery_key: str,
-    marketplace_revision: str,
-    channel: str,
-    smoke_workflow_run_id: str,
-    smoke_workflow_run_attempt: str,
-) -> dict[str, str]:
-    """Validate the narrow Desktop callback shape before stable reconciliation."""
-
-    if channel not in {"beta", "stable"}:
-        fail("reconcile smoke channel must be beta or stable")
-    run_id = require_text(smoke_workflow_run_id, "reconcile smoke workflow run ID", maximum=32)
-    attempt = require_text(smoke_workflow_run_attempt, "reconcile smoke workflow run attempt", maximum=16)
-    if not run_id.isdecimal() or not attempt.isdecimal() or int(run_id) <= 0 or int(attempt) <= 0:
-        fail("reconcile smoke workflow run identity is invalid")
-    return {
-        "delivery_key": safe_delivery_key(delivery_key),
-        "marketplace_revision": safe_sha(marketplace_revision, "reconcile smoke marketplace revision"),
-        "channel": channel,
-        "smoke_workflow_run_id": run_id,
-        "smoke_workflow_run_attempt": attempt,
-    }
 
 
 def reserved_external_agent_tool(name: str) -> bool:
@@ -3079,49 +2999,6 @@ def appended_beta_provenance_matches(
     return False
 
 
-def needs_smoke_redispatch(
-    root: Path,
-    plugin_id: str,
-    *,
-    beta_sha: str,
-    beta_release_id: str,
-    require_publication_proofs: bool = True,
-    require_active_release_sidecar: bool = True,
-) -> dict[str, str]:
-    """Report whether an already-signed Beta needs its lost smoke dispatch replayed.
-
-    This is intentionally narrow: it never changes a channel, sidecar or
-    status.  The protected workflow calls it only after finding no Factory
-    diff for a duplicate Beta delivery.  Re-dispatching is safe only while
-    that exact immutable release/source tuple is still the current
-    waiting-for-smoke Beta.
-    """
-
-    registration = registration_for(root, plugin_id)
-    expected_beta_sha = safe_sha(beta_sha, "smoke redispatch Beta source SHA")
-    if not isinstance(beta_release_id, str) or not RELEASE_ID_PATTERN.fullmatch(beta_release_id):
-        fail("smoke redispatch Beta release ID must be canonical")
-    # Only the Desktop smoke recovery opts out of the KMS proof checks; every
-    # other caller keeps the strict defaults.
-    validate_status(
-        root,
-        registration,
-        require_publication_proofs=require_publication_proofs,
-        require_active_release_sidecar=require_active_release_sidecar,
-    )
-    identity = status_beta_identity(root, registration, state_label="current Factory")
-    if identity is None:
-        return {"redispatch": "false"}
-    state, recorded_beta_release_id, recorded_beta_sha = identity
-    if (
-        state != "waiting_for_smoke"
-        or recorded_beta_release_id != beta_release_id
-        or recorded_beta_sha != expected_beta_sha
-    ):
-        return {"redispatch": "false"}
-    return {"redispatch": "true"}
-
-
 def validate_trusted_baseline_continuity(
     root: Path,
     registrations: tuple[Registration, ...],
@@ -3849,37 +3726,6 @@ def main() -> None:
     complete_status_parser.add_argument("--delivery-id", required=True)
     complete_status_parser.add_argument("--smoke-run-url", required=True)
     complete_status_parser.add_argument("--marketplace-revision", required=True)
-    redispatch_parser = commands.add_parser("needs-smoke-redispatch")
-    redispatch_parser.add_argument("--plugin-id", required=True)
-    redispatch_parser.add_argument("--beta-sha", required=True)
-    redispatch_parser.add_argument("--beta-release-id", required=True)
-    redispatch_parser.add_argument(
-        "--allow-unsigned-publication-proofs",
-        action="store_true",
-        help="smoke recovery only: skip the KMS publication proof check on the Factory status",
-    )
-    redispatch_parser.add_argument(
-        "--allow-unsigned-active-release-sidecars",
-        action="store_true",
-        help="smoke recovery only: skip the KMS release sidecar check on the Factory status",
-    )
-    source_reconcile_parser = commands.add_parser("prepare-reconcile-source")
-    source_reconcile_parser.add_argument("--delivery-key", required=True)
-    source_reconcile_parser.add_argument("--plugin-id", required=True)
-    source_reconcile_parser.add_argument("--source-repository", required=True)
-    source_reconcile_parser.add_argument("--source-ref", required=True)
-    source_reconcile_parser.add_argument("--source-sha", required=True)
-    smoke_reconcile_parser = commands.add_parser("prepare-reconcile-smoke")
-    smoke_reconcile_parser.add_argument("--delivery-key", required=True)
-    smoke_reconcile_parser.add_argument("--marketplace-revision", required=True)
-    smoke_reconcile_parser.add_argument("--channel", required=True)
-    smoke_reconcile_parser.add_argument("--smoke-workflow-run-id", required=True)
-    smoke_reconcile_parser.add_argument("--smoke-workflow-run-attempt", required=True)
-    legacy_parser = commands.add_parser(
-        "reject-legacy-stable",
-        help="reject an external plugin in the legacy built-in Stable workflow",
-    )
-    legacy_parser.add_argument("--plugin-id", required=True)
     validate_parser = commands.add_parser("validate")
     validate_parser.add_argument(
         "--baseline-root",
@@ -3953,34 +3799,6 @@ def main() -> None:
                 smoke_run_url=args.smoke_run_url,
                 marketplace_revision=args.marketplace_revision,
             )
-        elif args.command == "needs-smoke-redispatch":
-            result = needs_smoke_redispatch(
-                root,
-                args.plugin_id,
-                beta_sha=args.beta_sha,
-                beta_release_id=args.beta_release_id,
-                require_publication_proofs=not args.allow_unsigned_publication_proofs,
-                require_active_release_sidecar=not args.allow_unsigned_active_release_sidecars,
-            )
-        elif args.command == "prepare-reconcile-source":
-            result = prepare_reconcile_source(
-                root,
-                delivery_key=args.delivery_key,
-                plugin_id=args.plugin_id,
-                source_repository=args.source_repository,
-                source_ref=args.source_ref,
-                source_sha=args.source_sha,
-            )
-        elif args.command == "prepare-reconcile-smoke":
-            result = prepare_reconcile_smoke(
-                delivery_key=args.delivery_key,
-                marketplace_revision=args.marketplace_revision,
-                channel=args.channel,
-                smoke_workflow_run_id=args.smoke_workflow_run_id,
-                smoke_workflow_run_attempt=args.smoke_workflow_run_attempt,
-            )
-        elif args.command == "reject-legacy-stable":
-            result = reject_legacy_stable_promotion(root, args.plugin_id)
         else:
             baseline_root = args.baseline_root.resolve() if args.baseline_root is not None else None
             validate_registry_and_snapshots(

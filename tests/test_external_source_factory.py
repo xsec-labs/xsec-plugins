@@ -1567,17 +1567,6 @@ class ExternalSourceFactoryTests(unittest.TestCase):
                 with self.assertRaisesRegex(factory.ExternalSourceFactoryError, "must not contain symbolic links"):
                     factory.validate_registry_and_snapshots(root)
 
-    def test_legacy_stable_workflow_guard_rejects_any_registered_external_plugin(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="xsec-external-legacy-stable-") as directory:
-            root = Path(directory)
-            self.make_factory(root, self.registry_entry())
-            with self.assertRaisesRegex(factory.ExternalSourceFactoryError, "must use publish.yml"):
-                factory.reject_legacy_stable_promotion(root, PLUGIN_ID)
-            self.assertEqual(
-                factory.reject_legacy_stable_promotion(root, "com.example.unregistered"),
-                {"plugin_id": "com.example.unregistered", "legacy_stable_allowed": "true"},
-            )
-
     def test_official_external_source_workflow_pins_git_transport_to_canonical_github_https(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
         self.assertIn("github-server-url: https://github.com", workflow)
@@ -2272,56 +2261,6 @@ class ExternalSourceFactoryTests(unittest.TestCase):
                 delivery_id="next-beta",
             )
             write_publication_proof(root, PLUGIN_ID, source_revision=next_sha)
-            self.assertEqual(
-                factory.needs_smoke_redispatch(
-                    root,
-                    PLUGIN_ID,
-                    beta_sha=next_sha,
-                    beta_release_id=next_release,
-                ),
-                {"redispatch": "true"},
-            )
-            self.assertEqual(
-                factory.needs_smoke_redispatch(
-                    root,
-                    PLUGIN_ID,
-                    beta_sha=BETA_SHA,
-                    beta_release_id=next_release,
-                ),
-                {"redispatch": "false"},
-            )
-            self.assertEqual(
-                factory.needs_smoke_redispatch(
-                    root,
-                    PLUGIN_ID,
-                    beta_sha=next_sha,
-                    beta_release_id=initial_release,
-                ),
-                {"redispatch": "false"},
-            )
-            # Workflow consumers parse redispatch as JSON. Preserve that
-            # contract instead of accidentally accepting the CLI's default
-            # human-readable key=value output.
-            output = io.StringIO()
-            with patch.object(
-                sys,
-                "argv",
-                [
-                    "external_source_factory.py",
-                    "--root",
-                    str(root),
-                    "--json",
-                    "needs-smoke-redispatch",
-                    "--plugin-id",
-                    PLUGIN_ID,
-                    "--beta-sha",
-                    next_sha,
-                    "--beta-release-id",
-                    next_release,
-                ],
-            ), redirect_stdout(output):
-                factory.main()
-            self.assertEqual(json.loads(output.getvalue()), {"redispatch": "true"})
             factory.validate_registry_and_snapshots(root, baseline_root=baseline)
 
     def test_first_party_beta_after_adoption_appends_history_without_rewriting_the_adopted_prefix(self) -> None:
@@ -2690,39 +2629,6 @@ class ExternalSourceFactoryTests(unittest.TestCase):
                 "must retain publication evidence after its adopted release history",
             ):
                 factory.validate_registry_and_snapshots(root)
-
-    def test_reconcile_payload_requires_the_current_registry_binding(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="xsec-reconcile-payload-") as directory:
-            root = Path(directory)
-            self.make_factory(root, self.registry_entry())
-            accepted = factory.prepare_reconcile_source(
-                root,
-                delivery_key="delivery-42",
-                plugin_id=PLUGIN_ID,
-                source_repository="acme/external-plugin",
-                source_ref="refs/heads/beta",
-                source_sha=BETA_SHA,
-            )
-            self.assertEqual(accepted["channel"], "beta")
-            self.assertEqual(accepted["beta_ref"], "refs/heads/beta")
-            self.assertEqual(accepted["stable_ref"], "refs/heads/main")
-            with self.assertRaisesRegex(factory.ExternalSourceFactoryError, "does not match a registered beta or stable branch"):
-                factory.prepare_reconcile_source(
-                    root,
-                    delivery_key="delivery-43",
-                    plugin_id=PLUGIN_ID,
-                    source_repository="acme/external-plugin",
-                    source_ref="refs/heads/old-beta",
-                    source_sha=BETA_SHA,
-                )
-            with self.assertRaisesRegex(factory.ExternalSourceFactoryError, "workflow run identity is invalid"):
-                factory.prepare_reconcile_smoke(
-                    delivery_key="delivery-44",
-                    marketplace_revision=BETA_SHA,
-                    channel="beta",
-                    smoke_workflow_run_id="not-a-run",
-                    smoke_workflow_run_attempt="1",
-                )
 
     def test_channel_workflows_are_removed(self) -> None:
         self.assertFalse((ROOT / ".github" / "workflows" / "reconcile-smoke.yml").exists())
