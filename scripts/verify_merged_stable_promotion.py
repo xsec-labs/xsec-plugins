@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 
 from build_market import SNAPSHOT_ROOT_RELATIVE_PATH, load_release_document
-from kms_marketplace_publisher import OFFICIAL_STATUS_PURPOSE, MarketplaceKmsPublisherError, marketplace_documents, sidecar_path_for
+from kms_marketplace_publisher import MarketplaceKmsPublisherError, marketplace_documents, sidecar_path_for
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -962,7 +962,6 @@ def source_only_batch_promotions(
     *,
     paths: list[str],
     source_only_ids: set[str],
-    allow_unsigned_official_status_plugin_id: str | None = None,
 ) -> list[dict[str, object]]:
     return [
         verify_source_only_beta(
@@ -970,9 +969,6 @@ def source_only_batch_promotions(
             before,
             after,
             source_only_candidate_paths(paths, plugin_id),
-            allow_unsigned_official_status_plugin_id=(
-                plugin_id if plugin_id == allow_unsigned_official_status_plugin_id else None
-            ),
         )["promotions"][0]
         for plugin_id in sorted(source_only_ids)
     ]
@@ -985,7 +981,6 @@ def beta_smoke_batch_promotions(
     *,
     paths: list[str],
     beta_smoke_ids: set[str],
-    allow_unsigned_official_status_plugin_id: str | None = None,
 ) -> list[dict[str, object]]:
     return [
         verify_beta_smoke_ready(
@@ -993,9 +988,6 @@ def beta_smoke_batch_promotions(
             before,
             after,
             beta_smoke_candidate_paths(paths, plugin_id),
-            allow_unsigned_official_status_plugin_id=(
-                plugin_id if plugin_id == allow_unsigned_official_status_plugin_id else None
-            ),
         )["promotions"][0]
         for plugin_id in sorted(beta_smoke_ids)
     ]
@@ -1006,8 +998,6 @@ def verify_mixed_no_pointer_beta_batch(
     before: str,
     after: str,
     paths: list[str],
-    *,
-    allow_unsigned_official_status_plugin_id: str | None,
 ) -> dict[str, object]:
     """Authenticate a source-only Beta beside one or more main-gate rechecks."""
 
@@ -1026,11 +1016,9 @@ def verify_mixed_no_pointer_beta_batch(
         fail("mixed no-pointer Beta batch changed an unauthorized path")
     promotions = source_only_batch_promotions(
         root, before, after, paths=paths, source_only_ids=source_only_ids,
-        allow_unsigned_official_status_plugin_id=allow_unsigned_official_status_plugin_id,
     )
     promotions.extend(beta_smoke_batch_promotions(
         root, before, after, paths=paths, beta_smoke_ids=beta_smoke_ids,
-        allow_unsigned_official_status_plugin_id=allow_unsigned_official_status_plugin_id,
     ))
     return {"kind": "beta", "promotions": promotions}
 
@@ -1127,8 +1115,6 @@ def verify_source_only_beta(
     before: str,
     after: str,
     paths: list[str],
-    *,
-    allow_unsigned_official_status_plugin_id: str | None = None,
 ) -> dict[str, object]:
     """Authenticate one source-only Beta cycle for an existing artifact.
 
@@ -1155,14 +1141,10 @@ def verify_source_only_beta(
     evidence_proof_path = f".xsec-factory/official-publication-proofs/{plugin_id}.json"
     status_path = f".xsec-factory/official-status/{plugin_id}.json"
     status_proof_path = f".xsec-factory/official-status-proofs/{plugin_id}.json"
-    required_paths = {MARKETPLACE_SIDECAR, release_sidecar, evidence_path, evidence_proof_path, status_path}
-    if allow_unsigned_official_status_plugin_id is None:
-        required_paths.add(status_proof_path)
-    elif allow_unsigned_official_status_plugin_id != plugin_id:
-        fail("pending status authentication does not match the source-only Beta plugin")
+    required_paths = {MARKETPLACE_SIDECAR, release_sidecar, evidence_path, evidence_proof_path, status_path, status_proof_path}
     if not required_paths.issubset(paths):
         fail("source-only Beta must refresh Marketplace, release, provenance, and status sidecars")
-    if allow_unsigned_official_status_plugin_id is None and not git_succeeds(root, ["cat-file", "-e", f"{after}:{status_proof_path}"]):
+    if not git_succeeds(root, ["cat-file", "-e", f"{after}:{status_proof_path}"]):
         fail("source-only Beta must retain its status KMS proof")
     if not git_succeeds(root, ["cat-file", "-e", f"{before}:{MARKETPLACE_INDEX}"]) or not git_succeeds(
         root, ["cat-file", "-e", f"{after}:{MARKETPLACE_INDEX}"]
@@ -1222,8 +1204,6 @@ def verify_beta_smoke_ready_one(
     before: str,
     after: str,
     paths: list[str],
-    *,
-    allow_unsigned_official_status_plugin_id: str | None = None,
 ) -> dict[str, object]:
     """Authenticate one no-pointer main-gate recheck for an existing Beta.
 
@@ -1247,14 +1227,10 @@ def verify_beta_smoke_ready_one(
     proof_path = f".xsec-factory/official-publication-proofs/{plugin_id}.json"
     status_path = f".xsec-factory/official-status/{plugin_id}.json"
     status_proof_path = f".xsec-factory/official-status-proofs/{plugin_id}.json"
-    required_paths = {MARKETPLACE_SIDECAR, release_sidecar, proof_path, status_path}
-    if allow_unsigned_official_status_plugin_id is None:
-        required_paths.add(status_proof_path)
-    elif allow_unsigned_official_status_plugin_id != plugin_id:
-        fail("pending status authentication does not match the no-pointer Beta plugin")
+    required_paths = {MARKETPLACE_SIDECAR, release_sidecar, proof_path, status_path, status_proof_path}
     if not required_paths.issubset(paths):
         fail("no-pointer Beta smoke transition must refresh Marketplace, release, provenance, and status sidecars")
-    if allow_unsigned_official_status_plugin_id is None and not git_succeeds(root, ["cat-file", "-e", f"{after}:{status_proof_path}"]):
+    if not git_succeeds(root, ["cat-file", "-e", f"{after}:{status_proof_path}"]):
         fail("no-pointer Beta smoke transition must retain its status KMS proof")
     marketplace = json_blob(root, after, MARKETPLACE_INDEX, "retained Marketplace index")
     entries = marketplace.get("plugins")
@@ -1421,8 +1397,6 @@ def verify_beta_smoke_ready(
     before: str,
     after: str,
     paths: list[str],
-    *,
-    allow_unsigned_official_status_plugin_id: str | None = None,
 ) -> dict[str, object]:
     """Authenticate one or more independent no-pointer Beta smoke rechecks."""
 
@@ -1430,13 +1404,9 @@ def verify_beta_smoke_ready(
     if not plugin_ids:
         fail("no-pointer Beta smoke transition must change a Factory status document")
     if len(plugin_ids) == 1:
-        return verify_beta_smoke_ready_one(
-            root, before, after, paths, allow_unsigned_official_status_plugin_id=allow_unsigned_official_status_plugin_id
-        )
+        return verify_beta_smoke_ready_one(root, before, after, paths)
     if len(plugin_ids) != len(set(plugin_ids)):
         fail("no-pointer Beta smoke transition cannot change one Factory status more than once")
-    if allow_unsigned_official_status_plugin_id is not None:
-        fail("a pending status authentication must name one no-pointer Beta plugin")
     shared_paths = {
         path
         for path in paths
@@ -1465,8 +1435,6 @@ def classify_merged_change(
     root: Path,
     before: str,
     after: str,
-    *,
-    allow_unsigned_official_status_plugin_id: str | None = None,
 ) -> dict[str, object]:
     """Return ``none`` for ordinary commits, without reading commit metadata."""
 
@@ -1528,14 +1496,12 @@ def classify_merged_change(
                             before,
                             after,
                             paths,
-                            allow_unsigned_official_status_plugin_id=allow_unsigned_official_status_plugin_id,
                         )
                     return verify_source_only_beta(
                         root,
                         before,
                         after,
                         paths,
-                        allow_unsigned_official_status_plugin_id=allow_unsigned_official_status_plugin_id,
                     )
                 except PromotionVerificationError as source_beta_error:
                     try:
@@ -1544,7 +1510,6 @@ def classify_merged_change(
                             before,
                             after,
                             paths,
-                            allow_unsigned_official_status_plugin_id=allow_unsigned_official_status_plugin_id,
                         )
                     except PromotionVerificationError as beta_error:
                         try:
@@ -1584,36 +1549,21 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--before", required=True)
     parser.add_argument("--after", required=True)
-    parser.add_argument("--channel", choices=("beta", "stable"))
     parser.add_argument("--classify", action="store_true")
-    parser.add_argument(
-        "--allow-unsigned-official-status-plugin-id",
-        help="only while authenticating one pending reconcile candidate status",
-    )
     parser.add_argument("--verify-default-set-transition-candidate", action="store_true")
     args = parser.parse_args()
     modes = sum(
         (
             args.classify,
-            args.channel is not None,
             args.verify_default_set_transition_candidate,
         )
     )
     if modes != 1:
         parser.error("supply exactly one verification mode")
-    if args.allow_unsigned_official_status_plugin_id is not None and not args.classify:
-        parser.error("--allow-unsigned-official-status-plugin-id requires --classify")
     try:
         root = args.root.resolve()
         if args.classify:
-            result = classify_merged_change(
-                root,
-                args.before,
-                args.after,
-                allow_unsigned_official_status_plugin_id=args.allow_unsigned_official_status_plugin_id,
-            )
-        elif args.channel is not None:
-            result = verify_merged_publication(root, args.before, args.after, args.channel)
+            result = classify_merged_change(root, args.before, args.after)
         else:
             result = verify_default_set_transition(root, args.before, args.after)
         print(json.dumps(result, separators=(",", ":"), sort_keys=True))
