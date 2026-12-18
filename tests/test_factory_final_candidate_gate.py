@@ -122,10 +122,10 @@ class FactoryFinalCandidateGateWorkflowTests(unittest.TestCase):
         # The smoke and its recheck precede the Finalizer token and the merge:
         # a merged release is visible to every Desktop at once.
         self.assertLess(smoke, recheck)
-        # The Source App installation token lasts an hour and the smoke can
-        # take three: the smoke and its recheck come before the token exists.
-        source_token = workflow.index("Create a narrowly scoped read-only Source App token")
-        self.assertLess(recheck, source_token)
+        # Source branch freshness is proven after the Desktop smoke and its
+        # head/main recheck complete.
+        source_proof = workflow.index("Authenticate each registered source branch before final merge")
+        self.assertLess(recheck, source_proof)
         self.assertLess(workflow.index("Require a current source gate"), smoke)
         # The run is looked up by the candidate receiver's own workflow file.
         self.assertIn("actions/workflows/official-marketplace-candidate-smoke.yml/runs", workflow)
@@ -180,22 +180,22 @@ class FactoryFinalCandidateGateWorkflowTests(unittest.TestCase):
         # The short-lived bypass token must not exist in the source-read loop.
         # A source beta/main push while the token action runs is therefore
         # detected by this second proof, immediately before the only PUT that
-        # receives the token. Private registered sources use the separate
-        # exact-repository Source App reader; the Finalizer App never crosses
-        # that repository boundary.
+        # receives the token. All registered sources are public and verified
+        # over unauthenticated pinned GitHub HTTPS; the Finalizer App never
+        # crosses that repository boundary.
         self.assertNotIn("GH_TOKEN: ${{ steps.finalizer.outputs.token }}", workflow)
-        self.assertIn("XSEC_MARKETPLACE_SOURCE_APP_ID", workflow)
-        self.assertIn("XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY", workflow)
-        self.assertIn("permission-contents: read", workflow)
-        self.assertIn("SOURCE_TOKEN: ${{ steps.source-token.outputs.token }}", merge_step)
+        self.assertNotIn("XSEC_MARKETPLACE_SOURCE_APP_ID", workflow)
+        self.assertNotIn("XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY", workflow)
+        self.assertNotIn("SOURCE_TOKEN", workflow)
+        self.assertNotIn("token_header", workflow)
+        self.assertNotIn("permission-contents: read", workflow)
         self.assertIn(
-            '-c http.https://github.com/.extraheader= \\\n              -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $token_header"',
+            '-c http.https://github.com/.extraheader= \\\n              ls-remote "https://github.com/${repository}.git"',
             merge_step,
         )
-        self.assertIn('http.https://github.com/.extraheader=AUTHORIZATION: basic $token_header', merge_step)
         self.assertEqual(
             workflow.count(
-                '-c http.https://github.com/.extraheader= \\\n              -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $token_header"'
+                '-c http.https://github.com/.extraheader= \\\n              ls-remote "https://github.com/${repository}.git"'
             ),
             3,
         )
@@ -217,18 +217,14 @@ class FactoryFinalCandidateGateWorkflowTests(unittest.TestCase):
         self.assertEqual(merge_step.count("statuses?per_page=100"), 1)
         self.assertEqual(merge_step.count("gh api --method PUT"), 1)
 
-    def test_final_gate_scopes_source_reader_to_exact_owner_repositories(self) -> None:
+    def test_final_gate_validates_single_owner_public_sources_without_source_app(self) -> None:
         workflow = FINAL_WORKFLOW.read_text(encoding="utf-8")
-        source_token = workflow.split("- name: Create a narrowly scoped read-only Source App token", 1)[1].split(
-            "- name: Authenticate each registered source branch before final merge", 1
-        )[0]
 
         self.assertIn("one Factory candidate cannot span multiple source owners", workflow)
         self.assertIn("repositories:($repositories | map(split(\"/\")[1]) | unique | join(\",\"))", workflow)
-        self.assertIn("owner: ${{ steps.publication.outputs.source_owner }}", source_token)
-        self.assertIn("repositories: ${{ steps.publication.outputs.source_repositories }}", source_token)
-        self.assertIn("permission-contents: read", source_token)
-        self.assertNotIn("permission-contents: write", source_token)
+        self.assertNotIn("XSEC_MARKETPLACE_SOURCE_APP_ID", workflow)
+        self.assertNotIn("XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY", workflow)
+        self.assertNotIn("Create a narrowly scoped read-only Source App token", workflow)
 
     def test_finalizer_requires_the_exact_pr_source_gate(self) -> None:
         workflow = FINAL_WORKFLOW.read_text(encoding="utf-8")

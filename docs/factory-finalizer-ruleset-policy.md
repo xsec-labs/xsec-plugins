@@ -13,14 +13,12 @@ active only for `refs/heads/main`, requires the strict
 has exactly one bypass actor: the numeric GitHub App integration ID supplied as
 `XSEC_MARKETPLACE_FINALIZER_APP_ID`.  Its bypass mode is `pull_request`, so the
 App can complete the already-validated exact-head merge but cannot bypass a
-direct update. The final workflow separately creates a short-lived,
-contents-read-only Source App token from
-`XSEC_MARKETPLACE_SOURCE_APP_ID` / `XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY`.
-It is limited to the exact deduplicated source repositories of one owner in the
-candidate and re-reads every registered external source branch SHA immediately
-before providing the distinct Finalizer token to the one exact-head merge API
-request. The Finalizer token never reads an external source repository. Missing
-App credentials, an advanced source branch, or a failed merge leaves the
+direct update. Because all registered plugin source repositories are public,
+the final workflow re-reads every registered external source branch SHA over
+unauthenticated pinned GitHub HTTPS immediately before providing the distinct
+Finalizer token to the one exact-head merge API request. The Finalizer token
+never reads an external source repository. An unreadable or advanced source
+branch, missing Finalizer App credentials, or a failed merge leaves the
 candidate pending and requires a fresh revalidation.
 
 The optional policy workflow configures `production` for protected branches and

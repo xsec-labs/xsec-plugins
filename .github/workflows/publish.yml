@@ -435,33 +435,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes build-essential meson ninja-build pkg-config patchelf
-      - name: Require the read-only binary plugin Source App
-        env:
-          XSEC_MARKETPLACE_SOURCE_APP_ID: ${{ secrets.XSEC_MARKETPLACE_SOURCE_APP_ID }}
-          XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY: ${{ secrets.XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY }}
-        # The Windows matrix entry defaults to pwsh, which cannot parse this test.
-        shell: bash
-        run: |
-          [ -n "$XSEC_MARKETPLACE_SOURCE_APP_ID" ] && [ -n "$XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY" ] || {
-            echo "Binary-analysis builds require the read-only Marketplace Source App." >&2
-            exit 1
-          }
-      - name: Create a scoped binary plugin source token
-        id: binary-source-token
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ secrets.XSEC_MARKETPLACE_SOURCE_APP_ID }}
-          private-key: ${{ secrets.XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY }}
-          owner: xsec-labs
-          repositories: xsec-plugin-binary-analysis
-          permission-contents: read
       - name: Check out the exact binary-analysis source revision
         uses: actions/checkout@v4
         with:
           repository: xsec-labs/xsec-plugin-binary-analysis
           github-server-url: https://github.com
           ref: ${{ needs.resolve-binary-analysis-source.outputs.source_sha }}
-          token: ${{ steps.binary-source-token.outputs.token }}
+          token: ${{ github.token }}
           path: .xsec-binary-analysis-source
           fetch-depth: 1
           persist-credentials: false
@@ -636,25 +616,15 @@ jobs:
           set -euo pipefail
           temp_root="$(cygpath -u "$RUNNER_TEMP")"
           python .xsec-binary-analysis-source/scripts/build_engine_bundle.py --target "$RUST_TARGET" --work-root "$temp_root/xsec-binary-analysis-engine-$RUST_TARGET" --output "$temp_root/xsec-native-sidecars/binary-engine" --jobs 4
-      # The JWT sidecar is a PyInstaller onefile build from its own repository,
-      # pinned by hashes in requirements-build.lock. Its source is read with a
-      # read-only Marketplace Source App token, as the binary-analysis source is.
-      - name: Create a scoped JWT analysis source token
-        id: jwt-source-token
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ secrets.XSEC_MARKETPLACE_SOURCE_APP_ID }}
-          private-key: ${{ secrets.XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY }}
-          owner: xsec-labs
-          repositories: xsec-plugin-jwt-analysis
-          permission-contents: read
+      # The JWT sidecar is a PyInstaller onefile build from its own public
+      # repository, pinned by hashes in requirements-build.lock.
       - name: Check out the exact JWT analysis source revision
         uses: actions/checkout@v4
         with:
           repository: xsec-labs/xsec-plugin-jwt-analysis
           github-server-url: https://github.com
           ref: ${{ needs.resolve-jwt-analysis-source.outputs.source_sha }}
-          token: ${{ steps.jwt-source-token.outputs.token }}
+          token: ${{ github.token }}
           path: .xsec-jwt-analysis-source
           fetch-depth: 1
           persist-credentials: false
@@ -910,28 +880,6 @@ jobs:
         run: |
           python scripts/external_source_factory.py --github-output "$GITHUB_OUTPUT" prepare \
             --plugin-id "$PLUGIN_ID" --channel "$CHANNEL" --source-sha "$SOURCE_SHA"
-      - name: Require the read-only external source App secrets
-        if: ${{ steps.request.outputs.external == 'true' }}
-        env:
-          XSEC_MARKETPLACE_SOURCE_APP_ID: ${{ secrets.XSEC_MARKETPLACE_SOURCE_APP_ID }}
-          XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY: ${{ secrets.XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY }}
-        run: |
-          [ -n "$XSEC_MARKETPLACE_SOURCE_APP_ID" ] && [ -n "$XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY" ] || {
-            echo "Configure the read-only XSEC_MARKETPLACE_SOURCE_APP_ID and XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY production secrets." >&2
-            exit 1
-          }
-      - name: Create a read-only external source token
-        id: source-token
-        if: ${{ steps.request.outputs.external == 'true' }}
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ secrets.XSEC_MARKETPLACE_SOURCE_APP_ID }}
-          private-key: ${{ secrets.XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY }}
-          owner: ${{ steps.external-request.outputs.source_owner }}
-          repositories: ${{ steps.external-request.outputs.source_repo }}
-          # Request the minimum permission from the short-lived token as well
-          # as requiring the App installation itself to be source-read-only.
-          permission-contents: read
       - name: Check out the exact external source commit in an isolated directory
         if: ${{ steps.request.outputs.external == 'true' }}
         uses: actions/checkout@v4
@@ -941,7 +889,7 @@ jobs:
           # not inherit a self-hosted or caller-provided GitHub server URL.
           github-server-url: https://github.com
           ref: ${{ steps.external-request.outputs.source_sha }}
-          token: ${{ steps.source-token.outputs.token }}
+          token: ${{ github.token }}
           path: .xsec-factory-source
           fetch-depth: 0
           persist-credentials: false
@@ -955,13 +903,8 @@ jobs:
           SOURCE_STABLE_REF: ${{ steps.external-request.outputs.stable_ref }}
           SOURCE_CHANNEL: ${{ steps.request.outputs.channel }}
           SOURCE_REPOSITORY: ${{ steps.external-request.outputs.source_repository }}
-          SOURCE_TOKEN: ${{ steps.source-token.outputs.token }}
         run: |
           set -euo pipefail
-          token_header="$(printf 'x-access-token:%s' "$SOURCE_TOKEN" | base64 | tr -d '\n')"
-          # Keep the raw source-reader token out of every Git child process,
-          # including the local-config inspection below.
-          unset SOURCE_TOKEN
           # `SOURCE_REPOSITORY` is emitted by the trusted allowlist parser,
           # not copied from the dispatch input.  Do not fetch through the
           # checkout's `origin`: Git URL rewrites and remote helpers can make
@@ -988,10 +931,11 @@ jobs:
             echo "The isolated external checkout contains a forbidden Git transport override: $unsafe_source_config" >&2
             exit 1
           fi
-          # Do not place the token in a child environment.  The direct fetch
-          # uses only a fixed HTTPS URL, ignores system/global Git config,
-          # refuses redirects and all protocols except HTTPS, and writes to a
-          # local verified ref rather than a source-controlled remote name.
+          # All registered plugin repositories are public. The direct fetch
+          # uses only a fixed HTTPS URL with no credentials, ignores
+          # system/global Git config, refuses redirects and all protocols
+          # except HTTPS, and writes to a local verified ref rather than a
+          # source-controlled remote name.
           # This job starts only after the shared publication slot is acquired.
           # A commit that was current when release-plugins dispatched it must
           # still be the exact ref head now; ancestry alone would permit a
@@ -1012,9 +956,8 @@ jobs:
               -c http.followRedirects=false \
               -c protocol.allow=never \
               -c protocol.https.allow=always \
-              -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $token_header" \
+              -c http.https://github.com/.extraheader= \
               fetch --no-tags "$source_git_url" "${fetch_refspecs[@]}"
-          unset token_header
           [ "$(git -C .xsec-factory-source rev-parse HEAD)" = "$SOURCE_SHA" ]
           git -C .xsec-factory-source cat-file -e "$SOURCE_SHA^{commit}"
           verified_head="$(git -C .xsec-factory-source rev-parse refs/remotes/xsec-factory-source/verified)"
