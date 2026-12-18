@@ -453,15 +453,6 @@ class MergedMarketplacePublicationTests(unittest.TestCase):
             unsigned_after = self.commit(root, "pending source-only beta status")
             with self.assertRaisesRegex(verifier.PromotionVerificationError, "status sidecars"):
                 verifier.classify_merged_change(root, before, unsigned_after)
-            self.assertEqual(
-                verifier.classify_merged_change(
-                    root,
-                    before,
-                    unsigned_after,
-                    allow_unsigned_official_status_plugin_id=PLUGIN_ID,
-                ),
-                expected,
-            )
 
     def test_classifies_source_only_first_party_beta_with_its_advanced_gitlink(self) -> None:
         with tempfile.TemporaryDirectory(prefix="xsec-merged-first-party-source-only-beta-") as directory:

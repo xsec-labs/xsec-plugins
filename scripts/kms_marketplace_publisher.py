@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Publish XSEC official-marketplace KMS JWS sidecars through Cloud.
+"""Historical KMS JWS sidecar schema and Ed25519 verification helpers.
 
-This script deliberately has no private signing-key input.  A protected
-GitHub Actions job obtains an ephemeral OIDC token and sends the exact bytes
-of each marketplace document to the production Cloud broker.  Cloud binds the
-document digest and the workflow commit to a Vercel KMS JWS.
+Marketplace KMS/JWS signing was retired on 2026-09-20.  This module retains
+only the fixed-path document descriptors and pinned-issuer Ed25519 sidecar
+verification helpers imported by Factory validation scripts for historical
+records.
 """
 
 from __future__ import annotations
 
-import argparse
 import base64
 from functools import cache
 import hashlib
@@ -18,13 +17,11 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Callable, Mapping
+from typing import Mapping
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from build_market import SNAPSHOT_ROOT_RELATIVE_PATH, WINDOWS_RESERVED_DEVICE_NAMES
@@ -56,31 +53,15 @@ OFFICIAL_ADOPTION_PROVENANCE_PURPOSE = "xsec.plugin-marketplace.first-party-adop
 # edit from turning a waiting Beta into a smoke request and prevents a status
 # proof from being replayed as provenance or an adoption proof.
 OFFICIAL_STATUS_PURPOSE = "xsec.plugin-marketplace.official-status"
-BROKER_AUDIENCE = "xsec-kms-document-signing-v1"
-PRODUCTION_BROKER_URL = "https://api.54321000.xyz/v2/internal/signing/documents"
-GITHUB_ACTIONS_OIDC_HOST_SUFFIX = ".actions.githubusercontent.com"
 OFFICIAL_MARKETPLACE_KMS_ISSUER_ID = "dc24288e-f77c-4c13-81a7-f649afbe7b73"
 OFFICIAL_MARKETPLACE_KMS_ISSUER_URL = f"https://kms.vercel.com/{OFFICIAL_MARKETPLACE_KMS_ISSUER_ID}"
-MAX_BROKER_RESPONSE_BYTES = 64 * 1024
 MAX_KMS_JWKS_BYTES = 256 * 1024
 MAX_KMS_JWKS_KEYS = 32
 MAX_KMS_JWS_SIGNING_INPUT_BYTES = 24 * 1024
-SAFE_BROKER_REJECTION_MESSAGES = {
-    "GitHub Actions repository is not authorized",
-    "GitHub Actions repository id is not authorized",
-    "GitHub Actions workflow is not authorized",
-    "GitHub Actions reusable workflow is not authorized",
-    "GitHub Actions ref is not authorized",
-    "GitHub Actions environment is not authorized",
-    "GitHub Actions SHA is invalid",
-    "Marketplace source revision is invalid",
-    "Marketplace source revision is not an authorized protected-main descendant",
-}
 PINNED_KMS_JWKS_URL = f"{OFFICIAL_MARKETPLACE_KMS_ISSUER_URL}/jwks.json"
 GITHUB_SHA_PATTERN = re.compile(r"^[a-f0-9]{40}$")
 BASE64URL_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 OFFICIAL_PLUGIN_ID_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$")
-CURRENT_SOURCE_REVISION_ENV = "XSEC_MARKETPLACE_SOURCE_REVISION"
 
 # This is deliberately a fixed built-in-only program.  The Factory already
 # requires Node 24 for its source gate; using its platform Ed25519 primitive
@@ -295,78 +276,6 @@ def official_adoption_provenance_document(root: Path, plugin_id: str) -> Marketp
     )
 
 
-def official_adoption_provenance_documents(root: Path) -> list[MarketplaceDocument]:
-    """Enumerate fixed-path first-party adoption documents for an explicit selector."""
-
-    adoption_root = root / OFFICIAL_ADOPTIONS_RELATIVE_PATH
-    if not adoption_root.exists():
-        return []
-    if is_link(adoption_root) or not adoption_root.is_dir():
-        fail("official Factory adoption directory must be a regular directory")
-    proof_root = root / OFFICIAL_ADOPTION_PROOFS_RELATIVE_PATH
-    if proof_root.exists() and (is_link(proof_root) or not proof_root.is_dir()):
-        fail("official Factory adoption proof directory must be a regular directory")
-    documents: list[MarketplaceDocument] = []
-    for adoption in sorted(adoption_root.iterdir(), key=lambda item: item.name):
-        if is_link(adoption) or not adoption.is_file() or adoption.suffix != ".json":
-            fail(f"official Factory adoption directory has an unsafe entry: {adoption.name}")
-        plugin_id = adoption.name.removesuffix(".json")
-        document = official_adoption_provenance_document(root, plugin_id)
-        if document.path != adoption.resolve(strict=True):
-            fail(f"official Factory adoption path does not match its subject: {adoption.name}")
-        documents.append(document)
-    return documents
-
-
-def active_adoption_provenance_documents(root: Path) -> list[MarketplaceDocument]:
-    """Return only adoption documents belonging to active Registry entries.
-
-    A pending adoption assertion is deliberately unsigned while it awaits the
-    separately validated activation PR.  It must never leak into a normal
-    publish/validate batch, even when an unrelated plugin release happens in
-    that interval.  Active assertions still participate in full signature
-    verification so an active first-party entry cannot silently lose its KMS
-    proof.
-    """
-
-    documents = official_adoption_provenance_documents(root)
-    if not documents:
-        return []
-    registry_subject = ".xsec-factory/official-registry.json"
-    registry_path = safe_document_path(root, registry_subject, must_exist=True)
-    registry = json_object(registry_path.read_bytes(), registry_subject)
-    entries = registry.get("plugins")
-    if not isinstance(entries, list):
-        fail("official Factory registry plugins must be a list")
-    statuses: dict[str, str] = {}
-    for entry in entries:
-        if not isinstance(entry, dict):
-            fail("official Factory registry entries must be objects")
-        plugin_id = entry.get("pluginId")
-        trust_tier = entry.get("trustTier")
-        status = entry.get("status")
-        if (
-            isinstance(plugin_id, str)
-            and OFFICIAL_PLUGIN_ID_PATTERN.fullmatch(plugin_id)
-            and trust_tier == "first-party"
-            and isinstance(status, str)
-        ):
-            if plugin_id in statuses:
-                fail("official Factory registry has duplicate first-party plugin IDs")
-            statuses[plugin_id] = status
-    active: list[MarketplaceDocument] = []
-    for document in documents:
-        plugin_id = Path(document.subject).name.removesuffix(".json")
-        status = statuses.get(plugin_id)
-        if status is None:
-            fail("official Factory adoption document has no matching first-party Registry entry")
-        if status == "active":
-            active.append(document)
-        elif status not in {"pending-adoption", "disabled"}:
-            fail("official Factory adoption document has a Registry entry in an invalid lifecycle state")
-    return active
-
-
 def official_status_document(root: Path, plugin_id: str) -> MarketplaceDocument:
     """Return the fixed KMS document for one observable Factory status.
 
@@ -456,44 +365,6 @@ def marketplace_documents(root: Path) -> list[MarketplaceDocument]:
     # assertion must neither be signed nor fail validation.
     documents.extend(official_status_documents(root))
     return [documents[0], *sorted(documents[1:], key=lambda document: document.subject)]
-
-
-def without_official_status_documents(documents: list[MarketplaceDocument]) -> list[MarketplaceDocument]:
-    """Select the ordinary publisher document set without mutable status.
-
-    The Cloud broker deliberately gives ``official-status`` to the protected
-    source reconciler alone.  Keep the selection here, rather than letting a
-    workflow filter by filename, so every caller still receives the same
-    fixed-path/orphan-proof validation from :func:`marketplace_documents`.
-    """
-
-    return [document for document in documents if document.purpose != OFFICIAL_STATUS_PURPOSE]
-
-
-def documents_for_active_signature_verification(
-    root: Path,
-    *,
-    allow_unsigned_official_status_plugin_id: str | None = None,
-) -> list[MarketplaceDocument]:
-    """Return active documents, optionally withholding one pending status.
-
-    A generated release candidate has all immutable publication sidecars from
-    ``publish.yml`` but intentionally lacks its newly-written status proof.
-    Reconciliation must verify every other active document before it may sign
-    that one status.  The exception is one canonical plugin ID, not a glob and
-    not a general "ignore status" switch.
-    """
-
-    documents = marketplace_documents(root)
-    documents.extend(active_adoption_provenance_documents(root))
-    documents = [documents[0], *sorted(documents[1:], key=lambda document: document.subject)]
-    if allow_unsigned_official_status_plugin_id is None:
-        return documents
-    pending = official_status_document(root, allow_unsigned_official_status_plugin_id)
-    matching = [document for document in documents if document.subject == pending.subject]
-    if len(matching) != 1 or matching[0] != pending:
-        fail("pending official Factory status is not an active Marketplace document")
-    return [document for document in documents if document != pending]
 
 
 def validate_sidecar(
@@ -762,357 +633,7 @@ def verify_historical_sidecar_signature(
     return source_revision
 
 
-def sidecar_from_broker_response(
-    response_bytes: bytes,
-    document: MarketplaceDocument,
-    source_revision: str,
-    *,
-    now: int | None = None,
-) -> bytes:
-    response = json_object(response_bytes, "Cloud KMS broker response")
-    exact_keys(response, {"ok", "data"}, "Cloud KMS broker response")
-    if response.get("ok") is not True or not isinstance(response.get("data"), dict):
-        fail("Cloud KMS broker response did not report success")
-    data = response["data"]
-    exact_keys(data, {"signed_document"}, "Cloud KMS broker response data")
-    signed = data.get("signed_document")
-    if not isinstance(signed, dict):
-        fail("Cloud KMS broker response signed_document must be an object")
-    exact_keys(
-        signed,
-        {"schema_version", "issuer_id", "issuer_url", "envelope_b64", "jws"},
-        "Cloud KMS signed_document",
-    )
-    if signed.get("issuer_id") != OFFICIAL_MARKETPLACE_KMS_ISSUER_ID or signed.get("issuer_url") != OFFICIAL_MARKETPLACE_KMS_ISSUER_URL:
-        fail("Cloud KMS broker returned an unexpected marketplace issuer")
-    # Desktop intentionally reconstructs the issuer from the caller-selected
-    # document purpose and rejects unknown sidecar fields.  Validate the broker
-    # issuer above, then persist exactly Desktop's strict wire schema.
-    sidecar = {
-        "schema_version": signed.get("schema_version"),
-        "envelope_b64": signed.get("envelope_b64"),
-        "jws": signed.get("jws"),
-    }
-    result = stable_json(sidecar)
-    validate_sidecar(result, document, source_revision, now=now)
-    return result
-
-
-def write_sidecars(sidecars: Mapping[Path, bytes]) -> None:
-    """Stage every sidecar before replacing any target, avoiding partial broker output."""
-
-    temporary_paths: list[Path] = []
-    try:
-        for destination, payload in sidecars.items():
-            if is_link(destination):
-                fail(f"KMS sidecar path must not be a symbolic link: {destination}")
-            if is_link(destination.parent):
-                fail(f"KMS sidecar directory must not be a symbolic link: {destination.parent}")
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            if is_link(destination.parent) or not destination.parent.is_dir():
-                fail(f"KMS sidecar directory is unavailable: {destination.parent}")
-            descriptor, temporary_name = tempfile.mkstemp(prefix=f".{destination.name}.", suffix=".tmp", dir=destination.parent)
-            temporary = Path(temporary_name)
-            temporary_paths.append(temporary)
-            with os.fdopen(descriptor, "wb") as handle:
-                handle.write(payload)
-                handle.flush()
-                os.fsync(handle.fileno())
-        for destination, temporary in zip(sidecars, temporary_paths, strict=True):
-            os.replace(temporary, destination)
-        temporary_paths.clear()
-    finally:
-        for temporary in temporary_paths:
-            temporary.unlink(missing_ok=True)
-
-
 def sidecar_path_for(document: MarketplaceDocument) -> Path:
     """Resolve a document's fixed output location without trusting callers."""
 
     return document.sidecar_path if document.sidecar_path is not None else Path(f"{document.path}.sig.jws.json")
-
-
-def publish_documents(
-    documents: list[MarketplaceDocument],
-    source_revision: str,
-    request_signed_document: Callable[[MarketplaceDocument], bytes],
-    *,
-    now: int | None = None,
-) -> list[Path]:
-    sidecars: dict[Path, bytes] = {}
-    for document in documents:
-        response = request_signed_document(document)
-        sidecar = sidecar_from_broker_response(response, document, source_revision, now=now)
-        destination = sidecar_path_for(document)
-        if destination in sidecars:
-            fail(f"KMS sidecar destination is duplicated: {destination}")
-        sidecars[destination] = sidecar
-    write_sidecars(sidecars)
-    return list(sidecars)
-
-
-def publish_sidecars(
-    root: Path,
-    source_revision: str,
-    request_signed_document: Callable[[MarketplaceDocument], bytes],
-    *,
-    now: int | None = None,
-) -> list[Path]:
-    return publish_documents(marketplace_documents(root), source_revision, request_signed_document, now=now)
-
-
-def validate_documents(
-    documents: list[MarketplaceDocument],
-    source_revision: str,
-    *,
-    now: int | None = None,
-) -> list[Path]:
-    validated: list[Path] = []
-    for document in documents:
-        sidecar_path = sidecar_path_for(document)
-        if is_link(sidecar_path) or not sidecar_path.is_file():
-            fail(f"KMS sidecar is unavailable: {sidecar_path}")
-        validate_sidecar(sidecar_path.read_bytes(), document, source_revision, now=now)
-        validated.append(sidecar_path)
-    return validated
-
-
-def validate_published_sidecars(root: Path, source_revision: str, *, now: int | None = None) -> list[Path]:
-    return validate_documents(marketplace_documents(root), source_revision, now=now)
-
-
-def broker_rejection_detail(payload: bytes) -> str:
-    """Return a reviewed Cloud authorization reason without echoing response data."""
-
-    try:
-        response = json.loads(payload)
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return ""
-    error = response.get("error") if isinstance(response, dict) else None
-    if not isinstance(error, dict) or error.get("code") != "forbidden":
-        return ""
-    message = error.get("message")
-    if message not in SAFE_BROKER_REJECTION_MESSAGES:
-        return ""
-    return f": {message}"
-
-
-def request_json(request: Request) -> bytes:
-    try:
-        with build_opener(NoRedirect()).open(request, timeout=15) as response:
-            if response.status != 200:
-                fail(f"HTTPS signing request returned status {response.status}")
-            payload = response.read(MAX_BROKER_RESPONSE_BYTES + 1)
-    except HTTPError as error:
-        error_payload = error.read(MAX_BROKER_RESPONSE_BYTES + 1)
-        fail(f"HTTPS signing request returned status {error.code}{broker_rejection_detail(error_payload)}")
-    except URLError as error:
-        raise MarketplaceKmsPublisherError("HTTPS signing request failed") from error
-    if len(payload) > MAX_BROKER_RESPONSE_BYTES:
-        fail("HTTPS signing response exceeds the size limit")
-    return payload
-
-
-def github_oidc_token(environment: Mapping[str, str]) -> str:
-    request_url = environment.get("ACTIONS_ID_TOKEN_REQUEST_URL")
-    request_token = environment.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
-    if not request_url or not request_token:
-        fail("GitHub Actions OIDC request environment is unavailable")
-    parsed = urlsplit(request_url)
-    hostname = parsed.hostname
-    if (
-        parsed.scheme != "https"
-        or not hostname
-        or not hostname.endswith(GITHUB_ACTIONS_OIDC_HOST_SUFFIX)
-        or parsed.port not in {None, 443}
-        or parsed.fragment
-    ):
-        fail("GitHub Actions OIDC request URL must use the GitHub Actions HTTPS endpoint without a fragment")
-    query = parse_qsl(parsed.query, keep_blank_values=True)
-    if any(key == "audience" for key, _ in query):
-        fail("GitHub Actions OIDC request URL must not preselect an audience")
-    token_url = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode([*query, ("audience", BROKER_AUDIENCE)]), ""))
-    response = request_json(Request(token_url, headers={"Authorization": f"Bearer {request_token}", "Accept": "application/json"}))
-    value = json_object(response, "GitHub Actions OIDC response")
-    exact_keys(value, {"value"}, "GitHub Actions OIDC response")
-    return required_string(value, "value", "GitHub Actions OIDC response")
-
-
-def request_cloud_signature(document: MarketplaceDocument, oidc_token: str, source_revision: str) -> bytes:
-    if not GITHUB_SHA_PATTERN.fullmatch(source_revision):
-        fail("source revision must be a lowercase 40-character Git SHA")
-    payload = stable_json(
-        {
-            "purpose": document.purpose,
-            "subject": document.subject,
-            "content_b64": base64.b64encode(document.path.read_bytes()).decode("ascii"),
-            "source_revision": source_revision,
-        }
-    )
-    return request_json(
-        Request(
-            PRODUCTION_BROKER_URL,
-            data=payload,
-            method="POST",
-            headers={
-                "Authorization": f"Bearer {oidc_token}",
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-            },
-        )
-    )
-
-
-def source_revision_from_environment(environment: Mapping[str, str]) -> str:
-    # A workflow that waited in the publication queue must bind sidecars to
-    # the protected-main commit it checked out after acquiring that queue, not
-    # to GitHub's immutable event SHA from before it waited. Keep GITHUB_SHA
-    # as the compatibility fallback for callers that do not enter that queue.
-    if CURRENT_SOURCE_REVISION_ENV in environment:
-        revision = environment[CURRENT_SOURCE_REVISION_ENV]
-        if not GITHUB_SHA_PATTERN.fullmatch(revision):
-            fail(f"{CURRENT_SOURCE_REVISION_ENV} must be a lowercase 40-character Git SHA")
-        return revision
-    revision = environment.get("GITHUB_SHA", "")
-    if not GITHUB_SHA_PATTERN.fullmatch(revision):
-        fail("GITHUB_SHA must be a lowercase 40-character GitHub Actions commit SHA")
-    return revision
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=ROOT, help="marketplace root")
-    parser.add_argument("--validate-only", action="store_true", help="validate existing sidecars without acquiring OIDC")
-    parser.add_argument(
-        "--exclude-official-status",
-        action="store_true",
-        help="sign or validate every ordinary Marketplace document, never an official status",
-    )
-    parser.add_argument(
-        "--verify-active-marketplace-signatures",
-        action="store_true",
-        help="cryptographically verify every active Marketplace document and return the shared immutable-document revision",
-    )
-    parser.add_argument(
-        "--verify-active-marketplace-records",
-        action="store_true",
-        help="check every active Marketplace document is present and parses, and return the Factory revision without KMS sidecars",
-    )
-    parser.add_argument(
-        "--allow-unsigned-official-status-plugin-id",
-        help="with --verify-active-marketplace-signatures, omit exactly one pending official status proof",
-    )
-    parser.add_argument(
-        "--official-status-plugin-id",
-        help="sign or validate only one canonical official Factory status document",
-    )
-    args = parser.parse_args()
-    if args.verify_active_marketplace_signatures and args.verify_active_marketplace_records:
-        parser.error("--verify-active-marketplace-signatures and --verify-active-marketplace-records are mutually exclusive")
-    verify_active = args.verify_active_marketplace_signatures or args.verify_active_marketplace_records
-    if verify_active and (
-        args.validate_only
-        or args.official_status_plugin_id is not None
-    ):
-        parser.error("active Marketplace verification cannot be combined with status-only or validate-only options")
-    if args.allow_unsigned_official_status_plugin_id is not None and not verify_active:
-        parser.error("--allow-unsigned-official-status-plugin-id requires an active Marketplace verification option")
-    if args.exclude_official_status and args.official_status_plugin_id is not None:
-        parser.error("--exclude-official-status cannot be combined with a single-document selector")
-    root = args.root.resolve()
-    try:
-        if verify_active:
-            documents = documents_for_active_signature_verification(
-                root,
-                allow_unsigned_official_status_plugin_id=args.allow_unsigned_official_status_plugin_id,
-            )
-        elif args.official_status_plugin_id is not None:
-            documents = [official_status_document(root, args.official_status_plugin_id)]
-        else:
-            documents = marketplace_documents(root)
-            if args.exclude_official_status:
-                documents = without_official_status_documents(documents)
-        if args.verify_active_marketplace_records:
-            # Since 2026-11-22 the Factory gates do not consult KMS sidecars.
-            # This mode proves only that every active immutable document is
-            # present and parses; the revision is the protected checkout's.
-            if not documents:
-                fail("active Marketplace record verification has no documents")
-            for document in documents:
-                try:
-                    json.loads(document.path.read_text(encoding="utf-8"))
-                except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-                    fail(f"active Marketplace record is unreadable: {document.subject}")
-            print(
-                stable_json(
-                    {
-                        "documents": len(documents),
-                        "source_revision": source_revision_from_environment(os.environ),
-                        **(
-                            {"unsigned_official_status_plugin_id": args.allow_unsigned_official_status_plugin_id}
-                            if args.allow_unsigned_official_status_plugin_id is not None
-                            else {}
-                        ),
-                    }
-                ).decode("utf-8"),
-                end="",
-            )
-            return
-        if args.verify_active_marketplace_signatures:
-            if not documents:
-                fail("active Marketplace signature verification has no documents")
-            immutable_revisions: set[str] = set()
-            for document in documents:
-                sidecar = sidecar_path_for(document)
-                if is_link(sidecar) or not sidecar.is_file():
-                    fail(f"KMS sidecar is unavailable: {sidecar}")
-                revision = verify_historical_sidecar_signature(sidecar.read_bytes(), document)
-                # A Factory status is independently reconciled and may be
-                # renewed for one plugin while the rest of the Marketplace
-                # is unchanged. Its proof must still verify, but cannot force
-                # unrelated immutable index/release/provenance documents to
-                # be re-signed (which Cloud now correctly disallows from the
-                # reconcile-only workflow identity).
-                # An adoption sidecar is also independently issued after its
-                # unsigned assertion has passed protected review. Like an
-                # observable status, it is immutable data but need not share
-                # the current publication batch's Factory revision. Requiring
-                # that would force every release/index/provenance sidecar to
-                # be needlessly re-signed at activation time.
-                if document.purpose not in {OFFICIAL_STATUS_PURPOSE, OFFICIAL_ADOPTION_PROVENANCE_PURPOSE}:
-                    immutable_revisions.add(revision)
-            if len(immutable_revisions) != 1:
-                fail("active immutable Marketplace KMS sidecars do not share one source revision")
-            print(
-                stable_json(
-                    {
-                        "documents": len(documents),
-                        "source_revision": immutable_revisions.pop(),
-                        **(
-                            {"unsigned_official_status_plugin_id": args.allow_unsigned_official_status_plugin_id}
-                            if args.allow_unsigned_official_status_plugin_id is not None
-                            else {}
-                        ),
-                    }
-                ).decode("utf-8"),
-                end="",
-            )
-            return
-        source_revision = source_revision_from_environment(os.environ)
-        if args.validate_only:
-            validated = validate_documents(documents, source_revision)
-            print(f"validated {len(validated)} KMS marketplace sidecars")
-            return
-        token = github_oidc_token(os.environ)
-        written = publish_documents(
-            documents,
-            source_revision,
-            lambda document: request_cloud_signature(document, token, source_revision),
-        )
-        print(f"published {len(written)} KMS marketplace sidecars")
-    except MarketplaceKmsPublisherError as error:
-        raise SystemExit(f"KMS marketplace publishing failed: {error}") from error
-
-
-if __name__ == "__main__":
-    main()
