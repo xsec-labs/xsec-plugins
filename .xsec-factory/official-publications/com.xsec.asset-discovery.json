@@ -61,6 +61,21 @@
         "url": "artifacts/com.xsec.asset-discovery-2.4.1-sha256-5e1529d0965a54c6-macos-aarch64.xsec-plugin"
       },
       "publisher": "github-actions[bot]"
+    },
+    {
+      "channel": "beta",
+      "releaseId": "sha256-67e2f502f935d2ec554270216d7a3e31fa6174cf1e848ec4014741a5deee71d0",
+      "source": {
+        "repository": "xsec-labs/xsec-plugin-asset-discovery",
+        "path": ".",
+        "ref": "refs/heads/main",
+        "sha": "ee3ed8a9c812550cf956658cfdc5e134872edf6e"
+      },
+      "artifact": {
+        "sha256": "6bfda1316df62f616f94ef32aa276454ce97eeb58bb49a1cb8085bed4e7eb103",
+        "url": "artifacts/com.xsec.asset-discovery-2.4.2-sha256-6bfda1316df62f61-macos-aarch64.xsec-plugin"
+      },
+      "publisher": "github-actions[bot]"
     }
   ]
 }

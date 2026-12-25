@@ -2,14 +2,16 @@ import { render } from "preact";
 import { AssetDiscoveryApp } from "./app";
 import { createAssetDiscoveryApi } from "./host";
 import { SettingsPage } from "./settings";
-import type { PluginHost } from "./types";
+import type { PluginHost, StateSerializer, StateSerializerRegistrar } from "./types";
 import { styles } from "./styles";
 import { PluginTheme } from "./theme";
 
-function page(host: PluginHost) {
+function page(host: PluginHost, registerSerializer: StateSerializerRegistrar) {
   const api = createAssetDiscoveryApi(host);
-  if (host.context?.kind === "settings-page") return <SettingsPage api={api} />;
-  return <AssetDiscoveryApp api={api} host={host} />;
+  if (host.context?.kind === "settings-page") {
+    return <SettingsPage api={api} host={host} registerSerializer={registerSerializer} />;
+  }
+  return <AssetDiscoveryApp api={api} host={host} registerSerializer={registerSerializer} />;
 }
 
 function pageKind(host: PluginHost): string {
@@ -19,10 +21,17 @@ function pageKind(host: PluginHost): string {
 export function activate(host: PluginHost) {
   let element: HTMLElement | undefined;
   let revision = 0;
+  let currentSerializer: StateSerializer | undefined;
+  const registerSerializer: StateSerializerRegistrar = (serializer) => {
+    currentSerializer = serializer;
+    return () => {
+      if (currentSerializer === serializer) currentSerializer = undefined;
+    };
+  };
   console.debug("asset-discovery.frontend.activate", { page: pageKind(host) });
   const renderPage = () => {
     if (!element) return;
-    render(<><style>{styles}</style><PluginTheme host={host}><div key={revision}>{page(host)}</div></PluginTheme></>, element);
+    render(<><style>{styles}</style><PluginTheme host={host}><div key={revision}>{page(host, registerSerializer)}</div></PluginTheme></>, element);
   };
   return {
     mount(target: HTMLElement) {
@@ -36,8 +45,12 @@ export function activate(host: PluginHost) {
       console.debug("asset-discovery.frontend.update", { page: pageKind(host), revision });
       renderPage();
     },
+    serializeState() {
+      return currentSerializer ? currentSerializer() : undefined;
+    },
     dispose() {
       console.debug("asset-discovery.frontend.dispose", { page: pageKind(host) });
+      currentSerializer = undefined;
       if (element) render(null, element);
       element = undefined;
     },

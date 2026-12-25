@@ -4,12 +4,12 @@ import type { AssetFilters, AssetPage, CollectionRun, Project } from "./types";
 import { formatTime, providerLabel, runTitle } from "./utils";
 import { Badge, Button, Checkbox, ConfirmModal, EmptyState, ErrorState, Field, Input, Modal, Notice, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui";
 
-const INITIAL_FILTERS: AssetFilters = { importedOnly: false, page: 1, pageSize: 50 };
-
 type AssetPoolProps = {
   api: AssetDiscoveryApi;
   runs: CollectionRun[];
   selectedRunId?: string;
+  filters: AssetFilters;
+  onFilters: (updater: (current: AssetFilters) => AssetFilters) => void;
   onSelectedRunId: (value?: string) => void;
 };
 
@@ -36,9 +36,8 @@ type AssetTableProps = {
   onUpdate: (next: Partial<AssetFilters>) => void;
 };
 
-export function AssetPool({ api, runs, selectedRunId, onSelectedRunId }: AssetPoolProps) {
-  const [filters, setFilters] = useState<AssetFilters>({ ...INITIAL_FILTERS, runId: selectedRunId });
-  const [queryDraft, setQueryDraft] = useState("");
+export function AssetPool({ api, runs, selectedRunId, filters, onFilters, onSelectedRunId }: AssetPoolProps) {
+  const [queryDraft, setQueryDraft] = useState(() => filters.query ?? "");
   const [page, setPage] = useState<AssetPage>();
   const [selected, setSelected] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -61,7 +60,7 @@ export function AssetPool({ api, runs, selectedRunId, onSelectedRunId }: AssetPo
       if (latestFilters.current !== requestedFilters) return;
       const lastPage = Math.max(1, Math.ceil(next.total / requestedFilters.pageSize));
       if (!next.items.length && requestedFilters.page > lastPage) {
-        setFilters((current) => ({ ...current, page: lastPage }));
+        onFilters((current) => ({ ...current, page: lastPage }));
         return;
       }
       setPage(next);
@@ -71,12 +70,14 @@ export function AssetPool({ api, runs, selectedRunId, onSelectedRunId }: AssetPo
     } finally {
       if (latestFilters.current === requestedFilters) setLoading(false);
     }
-  }, [api, filters]);
+  }, [api, filters, onFilters]);
 
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { if (selectedRunId !== filters.runId) setFilters((current) => ({ ...current, runId: selectedRunId, page: 1 })); }, [filters.runId, selectedRunId]);
+  useEffect(() => {
+    if (selectedRunId !== filters.runId) onFilters((current) => ({ ...current, runId: selectedRunId, page: 1 }));
+  }, [filters.runId, onFilters, selectedRunId]);
 
-  const update = (next: Partial<AssetFilters>) => setFilters((current) => ({ ...current, ...next, page: next.page ?? 1 }));
+  const update = (next: Partial<AssetFilters>) => onFilters((current) => ({ ...current, ...next, page: next.page ?? 1 }));
   const openImport = async () => {
     const generation = ++projectRequestGeneration.current;
     setImportOpen(true); setProjectId(""); setProjects(undefined); setProjectsError(undefined);
