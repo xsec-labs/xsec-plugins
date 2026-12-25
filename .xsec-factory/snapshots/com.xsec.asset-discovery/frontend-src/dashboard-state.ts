@@ -9,6 +9,7 @@ type RunsLoadState = "ok" | "error" | "stale";
 function useRuns(api: AssetDiscoveryApi) {
   const [runs, setRuns] = useState<CollectionRun[]>([]);
   const [runsLoading, setRunsLoading] = useState(true);
+  const [runsLoaded, setRunsLoaded] = useState(false);
   const [runsError, setRunsError] = useState<string>();
   const requestGeneration = useRef(0);
   const requestInFlight = useRef<Promise<RunsLoadState>>();
@@ -23,6 +24,7 @@ function useRuns(api: AssetDiscoveryApi) {
           const next = await api.runs();
           if (generation !== requestGeneration.current) return "stale";
           setRuns(next);
+          setRunsLoaded(true);
           return "ok";
         } catch (reason) {
           if (generation !== requestGeneration.current) return "stale";
@@ -51,7 +53,7 @@ function useRuns(api: AssetDiscoveryApi) {
     requestGeneration.current += 1;
     setRuns((current) => current.filter((run) => run.id !== runId));
   }, []);
-  return { runs, runsLoading, runsError, loadRuns, removeRun };
+  return { runs, runsLoading, runsLoaded, runsError, loadRuns, removeRun };
 }
 
 function useCollectorSetup(api: AssetDiscoveryApi) {

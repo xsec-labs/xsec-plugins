@@ -121,8 +121,55 @@ export type AssetFilters = {
   pageSize: number;
 };
 
+export type DashboardTab = "runs" | "assets";
+
+export type CollectDraftState = {
+  open: boolean;
+  provider?: CollectorProvider;
+  providerTouched?: boolean;
+  prompt: string;
+  name: string;
+  workdir: string;
+};
+
+export type RouteRecycleState = {
+  version: 1;
+  kind: "route";
+  projectId?: string;
+  tab: DashboardTab;
+  runFilter: CollectionStatusFilter;
+  query: string;
+  selectedRunId?: string;
+  assetRunId?: string;
+  assetFilters: AssetFilters;
+  collectDraft?: CollectDraftState;
+};
+
+export type SettingsDraftFields = {
+  provider: CollectorProvider;
+  hunterApiBaseUrl: string;
+  fofaApiBaseUrl: string;
+  hunterSkillPath: string;
+  fofaSkillPath: string;
+};
+
+export type SettingsRecycleState = {
+  version: 1;
+  kind: "settings";
+  draftFields: Partial<SettingsDraftFields>;
+};
+
+export type PluginStateOptions = {
+  dirty?: boolean;
+};
+
+export type StateSerializer = () => unknown;
+export type StateSerializerRegistrar = (serializer: StateSerializer) => () => void;
+
 export type PluginHost = {
   context: Record<string, unknown> | null;
   request(method: string, params: Record<string, unknown>): Promise<unknown>;
   onTheme(listener: (theme: Record<string, string>) => void): { dispose(): void };
+  getState?: () => unknown;
+  setState?: (value: unknown, options?: PluginStateOptions) => void;
 };
