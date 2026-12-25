@@ -182,7 +182,7 @@ def assert_asset_settings_isolation(case: unittest.TestCase, source: str, dashbo
         case.assertIn("const next = await api.settings()", dashboard_source)
         case.assertIn("Promise.all([runs.loadRuns(true), setup.loadDefaults(), setup.loadSettings()])", dashboard_source)
         case.assertNotIn("setRuns([])", dashboard_source)
-        case.assertRegex(host_source, r'host\.request\("(?:host\.config\.get|xsec\.asset-discovery\.settings\.get)", \{\}\)')
+        case.assertRegex(host_source, r'host\.request\("(?:host\.config\.get|xsec\.asset-discovery\.settings\.get)",')
         return
     if "setRuns(await api.runs())" in source:
         case.assertIn("setRunsError(", source)
@@ -351,6 +351,13 @@ def assert_traffic_react_settings_isolation(case: unittest.TestCase, source: str
 def assert_traffic_settings_isolation(case: unittest.TestCase, source: str) -> None:
     """Assert Traffic settings isolation for current and retained frontends."""
 
+    if "host.config.get" in source and "RulesSection" in source:
+        case.assertIn("host.config.set", source)
+        case.assertIn("settings-page", source)
+        for setter in ("setFilter", "setRules", "setStatus"):
+            for cleared_value in ("void 0", "null", "undefined", "[]"):
+                case.assertNotIn(f"{setter}({cleared_value})", source)
+        return
     if "function RulesSection({host})" in source:
         assert_traffic_react_settings_isolation(case, source)
         return
@@ -606,7 +613,8 @@ class MarketplaceValidationTests(unittest.TestCase):
                 for method, (capability, binding) in expected_methods.items():
                     self.assertIn(method, source)
                     descriptor = desktop["frontendApi"]["methods"][method]
-                    self.assertEqual(descriptor, {"capability": capability, "binding": binding})
+                    self.assertEqual(descriptor.get("capability"), capability)
+                    self.assertEqual(descriptor.get("binding"), binding)
 
     @requires_publication
     def test_official_plugin_settings_rejects_session_bound_read(self) -> None:
@@ -1462,10 +1470,17 @@ class MarketplaceValidationTests(unittest.TestCase):
         # Both supported renderers keep workspace data and settings errors in
         # separate state so an auxiliary settings failure remains visible.
         assert_asset_settings_isolation(self, asset_source, asset_dashboard_source, asset_host_source)
+        asset_manifest = json.loads(
+            (snapshot_dir(ROOT, "com.xsec.asset-discovery") / "plugin.json").read_text(encoding="utf-8")
+        )
+        asset_desktop = asset_manifest["extensions"]["com.xsec.desktop"]
+        asset_is_v2 = asset_desktop.get("engines", {}).get("pluginApi") == validate_market.HOST_SDK_V2_PLUGIN_API_RANGE
+        cred_set_method = "host.secrets.set" if asset_is_v2 else "xsec.asset-discovery.credentials.set"
+        cred_clear_method = "host.secrets.delete" if asset_is_v2 else "xsec.asset-discovery.credentials.clear"
         # Credentials stay out of the generic plugin KV store and use the
         # dedicated write and clear actions with password fields.
-        self.assertIn('xsec.asset-discovery.credentials.set', asset_source)
-        self.assertIn('xsec.asset-discovery.credentials.clear', asset_source)
+        self.assertIn(cred_set_method, asset_source)
+        self.assertIn(cred_clear_method, asset_source)
         # Minified bundles write `type:"password"`; esbuild output (asset-discovery
         # 2.4.1 onward) writes `type: "password"`. Whitespace is not part of the
         # contract, so both spellings take the same branch.
@@ -1475,12 +1490,9 @@ class MarketplaceValidationTests(unittest.TestCase):
         else:
             self.assertRegex(asset_source, r'type\s*=\s*"password"')
             self.assertRegex(asset_source, r"await\s+load\(true\);\s*note\(")
-        asset_manifest = json.loads(
-            (snapshot_dir(ROOT, "com.xsec.asset-discovery") / "plugin.json").read_text(encoding="utf-8")
-        )
-        asset_methods = asset_manifest["extensions"]["com.xsec.desktop"]["frontendApi"]["methods"]
-        self.assertEqual(asset_methods["xsec.asset-discovery.credentials.set"]["binding"], "plugin")
-        self.assertEqual(asset_methods["xsec.asset-discovery.credentials.clear"]["binding"], "plugin")
+        asset_methods = asset_desktop["frontendApi"]["methods"]
+        self.assertEqual(asset_methods[cred_set_method]["binding"], "plugin")
+        self.assertEqual(asset_methods[cred_clear_method]["binding"], "plugin")
         self.assertEqual(
             validate_market.OFFICIAL_PLUGIN_SETTINGS_CONTRACT["com.xsec.asset-discovery"]["methods"],
             {
