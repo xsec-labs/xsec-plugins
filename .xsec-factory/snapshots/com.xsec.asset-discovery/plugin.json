@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "com.xsec.asset-discovery",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "description": "XSEC asset discovery business surface",
   "author": { "name": "XSEC" },
   "license": "MIT",
@@ -9,21 +9,25 @@
     "com.xsec.desktop": {
       "schemaVersion": 3,
       "displayName": "资产发现",
+      "displayNameI18n": { "en": "Asset Discovery", "zh-CN": "资产发现" },
       "publisher": "XSEC",
       "icon": "compass",
-      "engines": { "xsec": ">=0.1.0", "pluginApi": "^1.2.0" },
-      "entrypoints": { "frontend": "./com.xsec.desktop/frontend/index.js", "native": "builtin:com.xsec.asset-discovery" },
+      "engines": { "xsec": ">=0.1.0", "pluginApi": "^2.0.0" },
+      "entrypoints": { "frontend": "./com.xsec.desktop/frontend/index.js" },
       "activationEvents": ["onRoute:asset-discovery", "onSettingsPage:asset-discovery"],
       "permissions": {
         "workspace.project.read": { "reason": "读取收集任务和资产池" },
         "workspace.project.write": { "reason": "导入或删除用户选择的资产与收集任务（含 Agent 发起的导入和删除）" },
         "workspace.session.read": { "reason": "显示资产收集的执行过程与日志" },
+        "workspace.subagent.read": { "reason": "读取资产收集子代理运行日志" },
+        "workspace.tool.open": { "reason": "打开资产发现设置页面" },
         "process.spawn": { "reason": "按用户确认启动或停止资产收集任务（含 Agent 发起的收集）" },
         "pluginData.read": { "reason": "读取资产发现的账户级设置" },
         "pluginData.write": { "reason": "保存资产发现设置和凭据" },
         "mcp.servers.register": { "reason": "注册资产归一化、数据源查询和资产池 MCP server" },
         "native.execute": { "reason": "执行已验证的资产发现 MCP sidecar" },
-        "secrets.own.read": { "reason": "将账户凭据注入声明的 MCP server" }
+        "secrets.own.read": { "reason": "将账户凭据注入声明的 MCP server" },
+        "secrets.own.write": { "reason": "保存或清除资产发现凭据槽位" }
       },
       "credentialSlots": {
         "hunter-api-key": {
@@ -36,22 +40,22 @@
         }
       },
       "frontendApi": { "version": 2, "module": "single-esm", "methods": {
-        "xsec.asset-discovery.defaults.get": { "capability": "workspace.session.read", "binding": "context" },
-        "xsec.asset-discovery.runs.list": { "capability": "workspace.project.read", "binding": "context" },
-        "xsec.asset-discovery.runs.start": { "capability": "process.spawn", "binding": "context" },
-        "xsec.asset-discovery.runs.stop": { "capability": "process.spawn", "binding": "context" },
-        "xsec.asset-discovery.runs.delete": { "capability": "workspace.project.write", "binding": "context" },
-        "xsec.asset-discovery.runs.execution.get": { "capability": "workspace.session.read", "binding": "context" },
-        "xsec.asset-discovery.runs.logs.list": { "capability": "workspace.session.read", "binding": "context" },
-        "xsec.asset-discovery.assets.list": { "capability": "workspace.project.read", "binding": "context" },
-        "xsec.asset-discovery.projects.list": { "capability": "workspace.project.read", "binding": "context" },
-        "xsec.asset-discovery.assets.import": { "capability": "workspace.project.write", "binding": "context" },
-        "xsec.asset-discovery.assets.delete": { "capability": "workspace.project.write", "binding": "context" },
-        "xsec.asset-discovery.settings.get": { "capability": "pluginData.read", "binding": "plugin" },
-        "xsec.asset-discovery.settings.set": { "capability": "pluginData.write", "binding": "plugin" },
-        "xsec.asset-discovery.credentials.set": { "capability": "pluginData.write", "binding": "plugin" },
-        "xsec.asset-discovery.credentials.clear": { "capability": "pluginData.write", "binding": "plugin" },
-        "xsec.plugin.settings.open": { "capability": "pluginData.read", "binding": "plugin" }
+        "host.workspace.session.get": { "capability": "workspace.session.read", "binding": "session", "timeoutClass": "short" },
+        "xsec.asset-discovery.runs.list": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "asset-pool", "mcpTool": "asset_discovery_runs_list" },
+        "xsec.asset-discovery.runs.start": { "capability": "process.spawn", "binding": "context", "mcpServer": "asset-pool", "mcpTool": "asset_discovery_run_start", "timeoutClass": "longRunning" },
+        "xsec.asset-discovery.runs.stop": { "capability": "process.spawn", "binding": "context", "mcpServer": "asset-pool", "mcpTool": "asset_discovery_run_stop" },
+        "xsec.asset-discovery.runs.delete": { "capability": "workspace.project.write", "binding": "context", "mcpServer": "asset-pool", "mcpTool": "asset_discovery_run_delete" },
+        "xsec.asset-discovery.runs.execution.get": { "capability": "workspace.session.read", "binding": "context", "mcpServer": "asset-pool", "mcpTool": "asset_discovery_run_get" },
+        "host.subagents.get": { "capability": "workspace.subagent.read", "binding": "context", "timeoutClass": "short" },
+        "host.project.assets.list": { "capability": "workspace.project.read", "binding": "context", "timeoutClass": "short" },
+        "host.project.list": { "capability": "workspace.project.read", "binding": "context", "timeoutClass": "short" },
+        "host.project.assets.import": { "capability": "workspace.project.write", "binding": "context", "timeoutClass": "longRunning" },
+        "host.project.assets.delete": { "capability": "workspace.project.write", "binding": "context", "timeoutClass": "short" },
+        "host.config.get": { "capability": "pluginData.read", "binding": "plugin", "timeoutClass": "short" },
+        "host.config.set": { "capability": "pluginData.write", "binding": "plugin", "timeoutClass": "short" },
+        "host.secrets.set": { "capability": "secrets.own.write", "binding": "plugin", "timeoutClass": "short" },
+        "host.secrets.delete": { "capability": "secrets.own.write", "binding": "plugin", "timeoutClass": "short" },
+        "host.workspace.tool.open": { "capability": "workspace.tool.open", "binding": "session", "timeoutClass": "short" }
       } },
       "contributes": {
         "navigation": { "items": { "asset-discovery": { "location": "primary", "title": "资产发现", "icon": "compass", "route": "asset-discovery", "order": 400 } } },

@@ -63,7 +63,7 @@ function asExecutionLogPage(value: unknown, cursor?: string): ExecutionLogPage {
 function createRunApi(host: PluginHost) {
   return {
     async defaults(): Promise<ExecutionDefaults> {
-      return asRecord<ExecutionDefaults>(await host.request("xsec.asset-discovery.defaults.get", {}));
+      return asRecord<ExecutionDefaults>(await host.request("host.workspace.session.get", {}));
     },
     async runs(): Promise<CollectionRun[]> {
       return asArray<CollectionRun>(await host.request("xsec.asset-discovery.runs.list", {}));
@@ -81,8 +81,8 @@ function createRunApi(host: PluginHost) {
       return asRecord<ExecutionSnapshot>(await host.request("xsec.asset-discovery.runs.execution.get", { runId }));
     },
     async logs(runId: string, cursor?: string): Promise<ExecutionLogPage> {
-      return asExecutionLogPage(await host.request("xsec.asset-discovery.runs.logs.list", {
-        runId,
+      return asExecutionLogPage(await host.request("host.subagents.get", {
+        subagentId: runId,
         cursor,
         limit: 50,
       }), cursor);
@@ -94,25 +94,31 @@ function createAssetApi(host: PluginHost) {
   return {
     async assets(filters: AssetFilters): Promise<AssetPage> {
       const offset = (filters.page - 1) * filters.pageSize;
-      return asRecord<AssetPage>(await host.request("xsec.asset-discovery.assets.list", {
-        runId: filters.runId,
-        provider: filters.provider,
-        query: filters.query,
-        importedOnly: filters.importedOnly,
-        offset,
-        limit: Math.min(filters.pageSize, ASSET_PAGE_LIMIT),
+      return asRecord<AssetPage>(await host.request("host.project.assets.list", {
+        filter: {
+          runId: filters.runId,
+          provider: filters.provider,
+          query: filters.query,
+          importedOnly: filters.importedOnly,
+          offset,
+          limit: Math.min(filters.pageSize, ASSET_PAGE_LIMIT),
+        },
       }));
     },
     async projects(): Promise<Project[]> {
-      return asArray<Project>(await host.request("xsec.asset-discovery.projects.list", {}));
+      return asArray<Project>(await host.request("host.project.list", {}));
     },
     async importAssets(ids: string[], projectId: string) {
       return asRecord<{ created: number; skipped: number; failed: number }>(
-        await host.request("xsec.asset-discovery.assets.import", { ids, projectId }),
+        await host.request("host.project.assets.import", {
+          projectId,
+          source: "asset-discovery",
+          assets: ids.map((id) => ({ id })),
+        }),
       );
     },
     async deleteAssets(ids: string[]) {
-      return asRecord<{ deleted: number }>(await host.request("xsec.asset-discovery.assets.delete", { ids }));
+      return asRecord<{ deleted: number }>(await host.request("host.project.assets.delete", { ids }));
     },
   };
 }
@@ -120,19 +126,25 @@ function createAssetApi(host: PluginHost) {
 function createSettingsApi(host: PluginHost) {
   return {
     async settings(): Promise<CollectorSettings> {
-      return asRecord<CollectorSettings>(await host.request("xsec.asset-discovery.settings.get", {}));
+      const res = asRecord<{ value?: unknown } & CollectorSettings>(await host.request("host.config.get", { key: "settings" }));
+      return res.value && typeof res.value === "object" && !Array.isArray(res.value)
+        ? (res.value as CollectorSettings)
+        : res;
     },
     async saveSettings(input: Omit<CollectorSettings, "hunterApiKeyConfigured" | "fofaApiKeyConfigured" | "tianyanApiKeyConfigured">) {
-      return asRecord<CollectorSettings>(await host.request("xsec.asset-discovery.settings.set", input));
+      const res = asRecord<{ value?: unknown } & CollectorSettings>(await host.request("host.config.set", { key: "settings", value: input }));
+      return res.value && typeof res.value === "object" && !Array.isArray(res.value)
+        ? (res.value as CollectorSettings)
+        : res;
     },
     async saveCredential(kind: CredentialKind, value: string) {
-      return host.request("xsec.asset-discovery.credentials.set", { kind, value });
+      return host.request("host.secrets.set", { slot: `${kind}-api-key`, value });
     },
     async clearCredential(kind: CredentialKind) {
-      return host.request("xsec.asset-discovery.credentials.clear", { kind });
+      return host.request("host.secrets.delete", { slot: `${kind}-api-key` });
     },
     async openSettings() {
-      return host.request("xsec.plugin.settings.open", {});
+      return host.request("host.workspace.tool.open", { toolId: "asset-discovery" });
     },
   };
 }

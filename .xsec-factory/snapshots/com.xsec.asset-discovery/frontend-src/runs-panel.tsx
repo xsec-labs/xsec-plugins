@@ -47,8 +47,9 @@ export function RunsPanel({
   const selected = visible.find((run) => run.id === selectedRunId) ?? visible[0];
   const initialLoading = loading && !runs.length;
   useEffect(() => {
+    if (loading || error) return;
     if (selectedRunId && !visible.some((run) => run.id === selectedRunId)) onSelect(visible[0]?.id);
-  }, [onSelect, selectedRunId, visible]);
+  }, [error, loading, onSelect, selectedRunId, visible]);
   const activateRun = (run: CollectionRun, index: number, event: JSX.TargetedKeyboardEvent<HTMLButtonElement>) => {
     if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
