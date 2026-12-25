@@ -113,6 +113,8 @@ class NativeSidecarRecipe:
     archive_path: PurePosixPath
     servers: tuple[NativeStdioServer, ...]
     targets: tuple[NativeTarget, ...]
+    go_sidecar_package: PurePosixPath | None = None
+    legacy_source_repositories: tuple[str, ...] = ()
     max_binary_bytes: int = MAX_SIDECAR_BYTES
     max_package_file_bytes: int = MAX_SIDECAR_BYTES
     max_package_total_bytes: int = 128 * 1024 * 1024
@@ -124,7 +126,7 @@ class NativeSidecarRecipe:
 ATTACK_PATH_RECIPE = NativeSidecarRecipe(
     plugin_id="com.xsec.attack-path",
     skill_id="attack-path",
-    source_repository="xsec-labs/xSecDesktop",
+    source_repository="xsec-labs/xsec-plugin-attack-path",
     archive_path=PurePosixPath("bin/attack-path-mcp"),
     servers=(NativeStdioServer("attack-path"),),
     targets=(
@@ -133,12 +135,14 @@ ATTACK_PATH_RECIPE = NativeSidecarRecipe(
         NativeTarget("x86_64-unknown-linux-gnu", "linux", "x86_64"),
         NativeTarget("x86_64-pc-windows-msvc", "windows", "x86_64"),
     ),
+    go_sidecar_package=PurePosixPath("sidecar/cmd/attack-path-mcp"),
+    legacy_source_repositories=("xsec-labs/xSecDesktop",),
 )
 
 ASSET_DISCOVERY_RECIPE = NativeSidecarRecipe(
     plugin_id="com.xsec.asset-discovery",
     skill_id="asset-discovery",
-    source_repository="xsec-labs/xSecDesktop",
+    source_repository="xsec-labs/xsec-plugin-asset-discovery",
     archive_path=PurePosixPath("bin/asset-discovery-mcp"),
     servers=(
         NativeStdioServer("asset-normalize"),
@@ -160,6 +164,8 @@ ASSET_DISCOVERY_RECIPE = NativeSidecarRecipe(
         NativeTarget("x86_64-unknown-linux-gnu", "linux", "x86_64"),
         NativeTarget("x86_64-pc-windows-msvc", "windows", "x86_64"),
     ),
+    go_sidecar_package=PurePosixPath("sidecar/cmd/asset-discovery-mcp"),
+    legacy_source_repositories=("xsec-labs/xSecDesktop",),
 )
 
 BINARY_ANALYSIS_RECIPE = NativeSidecarRecipe(
@@ -198,7 +204,7 @@ JWT_ANALYSIS_RECIPE = NativeSidecarRecipe(
 BROWSER_RECIPE = NativeSidecarRecipe(
     plugin_id="com.xsec.workspace.browser",
     skill_id="browser-session-lifecycle",
-    source_repository="xsec-labs/xSecDesktop",
+    source_repository="xsec-labs/xsec-plugin-browser",
     archive_path=PurePosixPath("bin/browser-mcp"),
     servers=(NativeStdioServer("browser", cwd="${PLUGIN_ROOT}"),),
     targets=(
@@ -207,6 +213,8 @@ BROWSER_RECIPE = NativeSidecarRecipe(
         NativeTarget("x86_64-unknown-linux-gnu", "linux", "x86_64"),
         NativeTarget("x86_64-pc-windows-msvc", "windows", "x86_64"),
     ),
+    go_sidecar_package=PurePosixPath("sidecar/cmd/browser-mcp"),
+    legacy_source_repositories=("xsec-labs/xSecDesktop",),
     max_binary_bytes=MAX_BROWSER_RUNTIME_FILE_BYTES,
     max_package_file_bytes=MAX_BROWSER_RUNTIME_FILE_BYTES,
     max_package_total_bytes=512 * 1024 * 1024,
@@ -217,7 +225,7 @@ BROWSER_RECIPE = NativeSidecarRecipe(
 SYSTEM_TERMINAL_RECIPE = NativeSidecarRecipe(
     plugin_id="com.xsec.system-terminal",
     skill_id="system-terminal",
-    source_repository="xsec-labs/xSecDesktop",
+    source_repository="xsec-labs/xsec-plugin-system-terminal",
     archive_path=PurePosixPath("bin/system-terminal-mcp"),
     servers=(NativeStdioServer("system-terminal"),),
     targets=(
@@ -226,12 +234,14 @@ SYSTEM_TERMINAL_RECIPE = NativeSidecarRecipe(
         NativeTarget("x86_64-unknown-linux-gnu", "linux", "x86_64"),
         NativeTarget("x86_64-pc-windows-msvc", "windows", "x86_64"),
     ),
+    go_sidecar_package=PurePosixPath("sidecar/cmd/system-terminal-mcp"),
+    legacy_source_repositories=("xsec-labs/xSecDesktop",),
 )
 
 CODE_AUDIT_RECIPE = NativeSidecarRecipe(
     plugin_id="com.xsec.code-audit",
     skill_id="xsec-code-audit",
-    source_repository="xsec-labs/xSecDesktop",
+    source_repository="xsec-labs/xsec-plugin-code-audit",
     archive_path=PurePosixPath("bin/code-audit-mcp"),
     servers=(NativeStdioServer("code-audit"),),
     targets=(
@@ -240,6 +250,8 @@ CODE_AUDIT_RECIPE = NativeSidecarRecipe(
         NativeTarget("x86_64-unknown-linux-gnu", "linux", "x86_64"),
         NativeTarget("x86_64-pc-windows-msvc", "windows", "x86_64"),
     ),
+    go_sidecar_package=PurePosixPath("sidecar/cmd/code-audit-mcp"),
+    legacy_source_repositories=("xsec-labs/xSecDesktop",),
 )
 
 RECIPES = {
@@ -743,7 +755,7 @@ def validate_provenance(recipe: NativeSidecarRecipe, value: object) -> dict[str,
     ):
         raise ValueError("native sidecar provenance has an unsupported schema")
     targets = value.get("targets")
-    revision = provenance_source_revision(recipe, value.get("source"))
+    repository, revision = provenance_source(recipe, value.get("source"))
     target_matrix_version = value.get("targetMatrixVersion")
     expected_targets = targets_for_provenance_version(recipe, target_matrix_version)
     if not isinstance(targets, list) or len(targets) != len(expected_targets):
@@ -782,7 +794,7 @@ def validate_provenance(recipe: NativeSidecarRecipe, value: object) -> dict[str,
             normalized_target["runtimeManifestSha256"] = target["runtimeManifestSha256"]
         normalized_targets.append(normalized_target)
     normalized = {
-        "source": {"repository": recipe.source_repository, "revision": revision},
+        "source": {"repository": repository, "revision": revision},
         "targets": normalized_targets,
     }
     if target_matrix_version is not None:
@@ -790,17 +802,25 @@ def validate_provenance(recipe: NativeSidecarRecipe, value: object) -> dict[str,
     return normalized
 
 
-def provenance_source_revision(recipe: NativeSidecarRecipe, source: object) -> str:
-    """Validate the immutable source evidence and return its revision."""
+def provenance_source(recipe: NativeSidecarRecipe, source: object) -> tuple[str, str]:
+    """Validate immutable source evidence and return its (repository, revision)."""
 
     if not isinstance(source, dict) or set(source) != {"repository", "revision"}:
         raise ValueError("native sidecar provenance source must contain repository and revision")
-    if source.get("repository") != recipe.source_repository:
+    repository = source.get("repository")
+    allowed = (recipe.source_repository, *recipe.legacy_source_repositories)
+    if not isinstance(repository, str) or repository not in allowed:
         raise ValueError(f"native sidecar provenance source must be {recipe.source_repository}")
     revision = source.get("revision")
     if not isinstance(revision, str) or not SOURCE_REVISION_PATTERN.fullmatch(revision):
         raise ValueError("native sidecar provenance source revision must be a lowercase 40-character Git SHA")
-    return revision
+    return repository, revision
+
+
+def provenance_source_revision(recipe: NativeSidecarRecipe, source: object) -> str:
+    """Validate the immutable source evidence and return its revision."""
+
+    return provenance_source(recipe, source)[1]
 
 
 def targets_for_provenance_version(

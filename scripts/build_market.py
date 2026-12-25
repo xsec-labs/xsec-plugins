@@ -933,7 +933,7 @@ def retained_native_beta_contract(
         # A changed source revision builds fresh, protected sidecars. Nothing in
         # the retained release is rewritten; it stays in the release history.
         return recipe, None
-    return replace(recipe, targets=targets), normalized
+    return replace(recipe, targets=targets, source_repository=normalized["source"]["repository"]), normalized
 
 
 def native_contract_view(provenance: dict[str, object]) -> dict[str, object]:

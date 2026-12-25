@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the official native MCP entrypoints for local Desktop development."""
+"""Build the official self-contained native MCP entrypoints for local development."""
 
 from __future__ import annotations
 
@@ -10,25 +10,24 @@ from pathlib import Path
 import shutil
 import stat
 import subprocess
-import sys
 import tempfile
 
 from native_sidecars import (
-    BROWSER_BRIDGE_FILES,
-    BROWSER_NODE_VERSION,
     RECIPES,
-    browser_runtime_manifest,
-    browser_runtime_platform,
+    NativeSidecarRecipe,
     recipe_for_source,
     require_regular_input,
     sha256_file,
 )
-from browser_node_runtime import download_archive, extract_node
 
 
 FACTORY_ROOT = Path(__file__).resolve().parents[1]
 EXECUTABLE_MODE = 0o755
-SUPPORTED_HOST_SUFFIXES = ("-apple-darwin", "-unknown-linux-gnu")
+LOCAL_GO_TARGETS = {
+    ("darwin", "arm64"): "aarch64-apple-darwin",
+    ("darwin", "amd64"): "x86_64-apple-darwin",
+    ("linux", "amd64"): "x86_64-unknown-linux-gnu",
+}
 
 
 def run_output(args: list[str], cwd: Path) -> str:
@@ -69,43 +68,63 @@ def validate_destination(destination: Path) -> None:
         require_regular_input(destination)
 
 
-def desktop_host(desktop: Path) -> str:
-    regular_directory(desktop)
-    for name in ("Cargo.toml", "Cargo.lock"):
-        require_regular_input(desktop / name)
-    verbose = run_output(["rustc", "-vV"], desktop)
-    hosts = [line.removeprefix("host: ") for line in verbose.splitlines() if line.startswith("host: ")]
-    if len(hosts) != 1 or not hosts[0].endswith(SUPPORTED_HOST_SUFFIXES):
-        raise ValueError("local development preparation requires a macOS or Linux Rust host")
+def local_go_host(cwd: Path) -> tuple[str, str, str]:
+    """Return (rust_target, goos, goarch) for the local Go toolchain."""
+    goos = run_output(["go", "env", "GOOS"], cwd)
+    goarch = run_output(["go", "env", "GOARCH"], cwd)
+    rust_target = LOCAL_GO_TARGETS.get((goos, goarch))
+    if rust_target is None:
+        raise ValueError(f"unsupported native development Go host: {goos}/{goarch}")
     for recipe in RECIPES.values():
-        if hosts[0] not in {target.rust_target for target in recipe.targets}:
-            raise ValueError(f"unsupported native development target: {hosts[0]}")
-    return hosts[0]
+        if recipe.go_sidecar_package is not None and rust_target not in {target.rust_target for target in recipe.targets}:
+            raise ValueError(f"unsupported native development target: {rust_target}")
+    return rust_target, goos, goarch
 
 
-def build_sidecars(desktop: Path, host: str) -> dict[str, Path]:
-    packages = {plugin_id: f"xsec-{recipe.archive_path.name}" for plugin_id, recipe in RECIPES.items()}
-    command = ["cargo", "build", "--locked", "--target", host, "--message-format=json-render-diagnostics"]
-    for package in packages.values():
-        command.extend(["--package", package])
-    with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as output:
-        subprocess.run(command, cwd=desktop, check=True, stdout=output)
-        output.seek(0)
-        binaries = cargo_executables(output, set(packages.values()))
-    if set(binaries) != set(packages.values()):
-        raise ValueError("Cargo did not report every requested native executable")
-    return {plugin_id: require_regular_input(binaries[package]) for plugin_id, package in packages.items()}
+def build_go_sidecar(
+    source: Path,
+    recipe: NativeSidecarRecipe,
+    output_path: Path,
+    *,
+    goos: str,
+    goarch: str,
+) -> Path:
+    """Compile one plugin's self-contained Go sidecar module."""
+    if recipe.go_sidecar_package is None:
+        raise ValueError(f"plugin does not declare a Go sidecar package: {recipe.plugin_id}")
+    module_dir = regular_directory(source / recipe.go_sidecar_package.parts[0])
+    require_regular_input(module_dir / "go.mod")
+    package_dir = regular_directory(source / recipe.go_sidecar_package)
+    rel_package = "./" + package_dir.relative_to(module_dir).as_posix()
+    env = dict(os.environ)
+    env["CGO_ENABLED"] = "0"
+    env["GOOS"] = goos
+    env["GOARCH"] = goarch
+    subprocess.run(
+        ["go", "build", "-trimpath", "-o", str(output_path), rel_package],
+        cwd=module_dir,
+        env=env,
+        check=True,
+    )
+    return require_regular_input(output_path)
 
 
-def cargo_executables(lines, packages: set[str]) -> dict[str, Path]:
-    binaries = {}
-    for line in lines:
-        message = json.loads(line)
-        if message.get("reason") != "compiler-artifact":
+def build_go_sidecars(
+    destinations: dict[str, Path],
+    staging_dir: Path,
+    *,
+    goos: str,
+    goarch: str,
+) -> dict[str, Path]:
+    """Build every Go sidecar from its own plugin repository into staging_dir."""
+    binaries: dict[str, Path] = {}
+    for plugin_id, destination in destinations.items():
+        recipe = RECIPES[plugin_id]
+        if recipe.go_sidecar_package is None:
             continue
-        target = message["target"]
-        if target["name"] in packages and "bin" in target["kind"] and message.get("executable"):
-            binaries[target["name"]] = Path(message["executable"])
+        source = destination.parent.parent
+        staged = staging_dir / f"{plugin_id}-{recipe.archive_path.name}"
+        binaries[plugin_id] = build_go_sidecar(source, recipe, staged, goos=goos, goarch=goarch)
     return binaries
 
 
@@ -150,102 +169,26 @@ def install_binary(binary: Path, destination: Path) -> str:
     return digest
 
 
-def install_browser_runtime(source: Path, desktop: Path, recipe) -> str:
-    """Prepare the verified local runtime without accepting source-tree bytes."""
-
-    runtime = source / "runtime"
-    if runtime.exists() or os.path.lexists(runtime):
-        raise ValueError(f"browser development runtime already exists: {runtime}")
-    if run_output(["git", "ls-files", "--", "runtime"], source):
-        raise ValueError(f"browser development runtime must not be tracked by Git: {runtime}")
-    host = desktop_host(desktop)
-    target = next(target for target in recipe.targets if target.rust_target == host)
-    platform = browser_runtime_platform(target)
-    bridge_root = desktop / "crates" / "xsec-browser" / "src"
-    exclude_local_path(source, runtime)
-    with tempfile.TemporaryDirectory(prefix=".xsec-browser-runtime-", dir=source) as directory:
-        staging = Path(directory) / "runtime"
-        dependencies = Path(directory) / "dependencies"
-        subprocess.run(
-            [
-                "pnpm",
-                "--dir",
-                str(desktop),
-                "--filter",
-                "xsec-desktop",
-                "deploy",
-                "--prod",
-                "--legacy",
-                str(dependencies),
-            ],
-            check=True,
-        )
-        node_destination = staging / "node" / browser_runtime_platform(target)
-        node_destination.mkdir(parents=True, exist_ok=True)
-        node_name = "node.exe" if target.os_name == "windows" else "node"
-        extract_node(
-            download_archive(platform, Path.home() / ".cache" / "xsec-browser-node"),
-            platform,
-            node_destination / node_name,
-        )
-        (staging / "node-version.txt").write_text(f"{BROWSER_NODE_VERSION}\n", encoding="ascii")
-        subprocess.run(
-            [
-                sys.executable,
-                os.fspath(Path(__file__).with_name("prepare_browser_runtime.py")),
-                "--source-node-modules",
-                os.fspath(dependencies / "node_modules"),
-                "--destination-node-modules",
-                os.fspath(staging / "node_modules"),
-            ],
-            check=True,
-        )
-        subprocess.run(
-            [
-                str(node_destination / node_name),
-                "--input-type=module",
-                "-e",
-                'await import("playwright-core"); await import("cloakbrowser")',
-            ],
-            cwd=staging,
-            check=True,
-        )
-        bridge_destination = staging / "bridge"
-        bridge_destination.mkdir()
-        for name in BROWSER_BRIDGE_FILES:
-            shutil.copyfile(bridge_root / name, bridge_destination / name)
-        manifest, _ = browser_runtime_manifest(staging, target)
-        (staging / "manifest.json").write_bytes(manifest)
-        os.replace(staging, runtime)
-    digest = sha256_file(runtime / "manifest.json")
-    if (runtime / "manifest.json").read_bytes() != manifest:
-        raise ValueError("browser runtime manifest changed after preparation")
-    return digest
-
-
-def prepare(factory: Path, desktop: Path) -> None:
+def prepare(factory: Path) -> None:
     destinations = source_plan(factory)
-    host = desktop_host(desktop)
-    print(f"Building native development entrypoints for {host}", flush=True)
-    binaries = build_sidecars(desktop, host)
-    if source_plan(factory) != destinations:
-        raise ValueError("native source destinations changed during compilation")
-    for plugin_id, destination in destinations.items():
-        digest = install_binary(binaries[plugin_id], destination)
-        print(f"Prepared {plugin_id}: {destination} sha256={digest}", flush=True)
-        recipe = RECIPES[plugin_id]
-        if recipe.requires_packed_runtime:
-            runtime_digest = install_browser_runtime(destination.parent.parent, desktop, recipe)
-            print(f"Prepared {plugin_id} runtime manifest sha256={runtime_digest}", flush=True)
+    host, goos, goarch = local_go_host(factory)
+    print(f"Building self-contained Go native development entrypoints for {host}", flush=True)
+    with tempfile.TemporaryDirectory(prefix="xsec-dev-sidecars-") as staging_dir:
+        binaries = build_go_sidecars(destinations, Path(staging_dir), goos=goos, goarch=goarch)
+        if source_plan(factory) != destinations:
+            raise ValueError("native source destinations changed during compilation")
+        for plugin_id, binary in binaries.items():
+            destination = destinations[plugin_id]
+            digest = install_binary(binary, destination)
+            print(f"Prepared {plugin_id}: {destination} sha256={digest}", flush=True)
     print("准备完成。请在开发工作台重新检查，再审核权限并接入。", flush=True)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--desktop-source", type=Path, required=True, help="trusted local xSecDesktop Rust workspace")
     parser.add_argument("--factory-root", type=Path, default=FACTORY_ROOT)
     args = parser.parse_args()
-    prepare(args.factory_root.absolute(), args.desktop_source.absolute())
+    prepare(args.factory_root.absolute())
 
 
 if __name__ == "__main__":

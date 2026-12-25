@@ -114,19 +114,49 @@ class DevelopmentPreparationTests(unittest.TestCase):
             development.source_plan(self.factory)
         self.assertFalse(destination.exists())
 
+    def write_go_sidecar_module(self, plugin_id: str, *, broken: bool = False) -> None:
+        recipe = RECIPES[plugin_id]
+        assert recipe.go_sidecar_package is not None
+        source = self.factory / "plugins" / plugin_id
+        module_dir = source / recipe.go_sidecar_package.parts[0]
+        package_dir = source / recipe.go_sidecar_package
+        package_dir.mkdir(parents=True, exist_ok=True)
+        (module_dir / "go.mod").write_text(
+            f"module github.com/{recipe.source_repository}/sidecar\n\ngo 1.22\n",
+            encoding="utf-8",
+        )
+        body = "package main\nfunc main() { broken_symbol() }\n" if broken else (
+            f'package main\nimport "fmt"\nfunc main() {{ fmt.Println("{plugin_id}") }}\n'
+        )
+        (package_dir / "main.go").write_text(body, encoding="utf-8")
+
     @requires_publication
-    def test_real_cargo_failure_preserves_existing_binaries(self) -> None:
+    def test_real_go_build_failure_preserves_existing_binaries(self) -> None:
         plan = development.source_plan(self.factory)
         for destination in plan.values():
             development.install_binary(Path("/bin/echo").resolve(strict=True), destination)
         before = {key: sha256_file(path) for key, path in plan.items()}
-        desktop = self.root / "desktop"
-        desktop.mkdir()
-        (desktop / "Cargo.toml").write_text('[workspace]\nmembers = []\nresolver = "2"\n', encoding="utf-8")
-        subprocess.run(["cargo", "generate-lockfile"], cwd=desktop, check=True)
+        go_plugins = [pid for pid, recipe in RECIPES.items() if recipe.go_sidecar_package is not None]
+        for index, plugin_id in enumerate(go_plugins):
+            self.write_go_sidecar_module(plugin_id, broken=(index == len(go_plugins) - 1))
         with self.assertRaises(subprocess.CalledProcessError):
-            development.prepare(self.factory, desktop)
+            development.prepare(self.factory)
         self.assertEqual({key: sha256_file(path) for key, path in plan.items()}, before)
+
+    @requires_publication
+    def test_self_contained_go_sidecar_build_succeeds_without_desktop(self) -> None:
+        go_plugins = [pid for pid, recipe in RECIPES.items() if recipe.go_sidecar_package is not None]
+        self.assertEqual(len(go_plugins), 5)
+        for plugin_id in go_plugins:
+            self.write_go_sidecar_module(plugin_id)
+        development.prepare(self.factory)
+        for plugin_id in go_plugins:
+            destination = self.factory / "plugins" / plugin_id / RECIPES[plugin_id].archive_path
+            self.assertTrue(destination.is_file())
+            self.assertFalse(destination.is_symlink())
+            self.assertTrue(os.access(destination, os.X_OK))
+            output = development.run_output([str(destination)], destination.parent)
+            self.assertEqual(output, plugin_id)
 
 
 if __name__ == "__main__":

@@ -169,7 +169,8 @@ class NativeSidecarSourceContractTests(unittest.TestCase):
     def test_code_audit_native_contract_pins_its_single_stdio_server(self) -> None:
         recipe = native_sidecars.CODE_AUDIT_RECIPE
         self.assertIs(native_sidecars.RECIPES[recipe.plugin_id], recipe)
-        self.assertEqual(recipe.source_repository, "xsec-labs/xSecDesktop")
+        self.assertEqual(recipe.source_repository, "xsec-labs/xsec-plugin-code-audit")
+        self.assertEqual(str(recipe.go_sidecar_package), "sidecar/cmd/code-audit-mcp")
         self.assertEqual(
             [target.rust_target for target in recipe.targets],
             ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"],
