@@ -472,8 +472,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-go@v5
         with:
-          go-version-file: .xsec-sidecar-sources/attack-path-mcp/sidecar/go.mod
-          cache-dependency-path: .xsec-sidecar-sources/*/sidecar/go.sum
+          go-version: "1.26.0"
+          cache: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -571,6 +571,7 @@ jobs:
         if: ${{ matrix.shell == 'bash' }}
         shell: bash
         env:
+          PLUGIN_ID: ${{ inputs.plugin_id }}
           RUST_TARGET: ${{ matrix.rust_target }}
           CARGO_TARGET_DIR: ${{ runner.temp }}/xsec-native-sidecars-cargo
         run: |
@@ -583,125 +584,175 @@ jobs:
           esac
           output_dir="$RUNNER_TEMP/xsec-native-sidecars"
           mkdir -p "$output_dir"
-          for sidecar_cmd in attack-path-mcp asset-discovery-mcp browser-mcp system-terminal-mcp code-audit-mcp; do
-            sidecar_root=".xsec-sidecar-sources/$sidecar_cmd/sidecar"
+          printf '%s\n' "${PLUGIN_ID:-all}" > "$output_dir/.build-scope"
+          require_go_sidecar_layout() {
+            local sidecar_cmd="$1"
+            local sidecar_root=".xsec-sidecar-sources/$sidecar_cmd/sidecar"
             if [ ! -f "$sidecar_root/go.mod" ] || [ ! -d "$sidecar_root/cmd/$sidecar_cmd" ]; then
               echo "Plugin source is missing sidecar/cmd/$sidecar_cmd; each native plugin repository must contain its self-contained Go sidecar module." >&2
               exit 1
             fi
-          done
-          (cd .xsec-sidecar-sources/attack-path-mcp/sidecar && CGO_ENABLED=0 GOOS="$go_os" GOARCH="$go_arch" go build -trimpath -o "$output_dir/attack-path-mcp" ./cmd/attack-path-mcp)
-          (cd .xsec-sidecar-sources/asset-discovery-mcp/sidecar && CGO_ENABLED=0 GOOS="$go_os" GOARCH="$go_arch" go build -trimpath -o "$output_dir/asset-discovery-mcp" ./cmd/asset-discovery-mcp)
-          (cd .xsec-sidecar-sources/browser-mcp/sidecar && CGO_ENABLED=0 GOOS="$go_os" GOARCH="$go_arch" go build -trimpath -o "$output_dir/browser-mcp" ./cmd/browser-mcp)
-          (cd .xsec-sidecar-sources/system-terminal-mcp/sidecar && CGO_ENABLED=0 GOOS="$go_os" GOARCH="$go_arch" go build -trimpath -o "$output_dir/system-terminal-mcp" ./cmd/system-terminal-mcp)
-          (cd .xsec-sidecar-sources/code-audit-mcp/sidecar && CGO_ENABLED=0 GOOS="$go_os" GOARCH="$go_arch" go build -trimpath -o "$output_dir/code-audit-mcp" ./cmd/code-audit-mcp)
-          for sidecar_cmd in attack-path-mcp asset-discovery-mcp browser-mcp system-terminal-mcp code-audit-mcp; do
-            [ -f "$output_dir/$sidecar_cmd" ] && [ ! -L "$output_dir/$sidecar_cmd" ] && [ -s "$output_dir/$sidecar_cmd" ]
-            chmod 0755 "$output_dir/$sidecar_cmd"
-          done
-          corepack enable
-          # Corepack picks the pnpm version from the browser plugin's package.json.
-          (cd .xsec-sidecar-sources/browser-mcp && pnpm install --frozen-lockfile)
-          case "$RUST_TARGET" in
-            aarch64-apple-darwin) runtime_platform="macos-arm64" ;;
-            x86_64-apple-darwin) runtime_platform="macos-x86_64" ;;
-            x86_64-unknown-linux-gnu) runtime_platform="linux-x86_64" ;;
-            *) echo "Unsupported browser runtime target: $RUST_TARGET" >&2; exit 1 ;;
-          esac
-          runtime_deploy="$RUNNER_TEMP/xsec-browser-runtime-deps-$RUST_TARGET"
-          [ ! -e "$runtime_deploy" ] || { echo "Browser runtime staging path already exists." >&2; exit 1; }
-          (cd .xsec-sidecar-sources/browser-mcp && pnpm deploy --prod --legacy "$runtime_deploy")
-          runtime_root="$output_dir/browser-runtime"
-          mkdir -p "$runtime_root/node/$runtime_platform" "$runtime_root/bridge"
-          python scripts/browser_node_runtime.py --platform "$runtime_platform" --output "$runtime_root/node/$runtime_platform/node"
-          printf '%s\n' 'v22.23.2' > "$runtime_root/node-version.txt"
-          python scripts/prepare_browser_runtime.py --source-node-modules "$runtime_deploy/node_modules" --destination-node-modules "$runtime_root/node_modules"
-          cp .xsec-sidecar-sources/browser-mcp/sidecar/internal/browser/bridge/*.mjs "$runtime_root/bridge/"
-          cp .xsec-sidecar-sources/browser-mcp/sidecar/internal/infrabrowser/cloak_launch.mjs "$runtime_root/bridge/"
-          runtime_node="$runtime_root/node/$runtime_platform/node"
-          [ "$("$runtime_node" --version)" = "v22.23.2" ]
-          (cd "$runtime_root" && "$runtime_node" --input-type=module -e 'await import("playwright-core"); await import("cloakbrowser")')
-          cargo build --locked --release --package binary-analysis-mcp --target "$RUST_TARGET" --manifest-path .xsec-binary-analysis-source/Cargo.toml
-          binary_analysis_binary="$CARGO_TARGET_DIR/$RUST_TARGET/release/binary-analysis-mcp"
-          [ -f "$binary_analysis_binary" ] && [ ! -L "$binary_analysis_binary" ] && [ -s "$binary_analysis_binary" ]
-          cp "$binary_analysis_binary" "$output_dir/binary-analysis-mcp"
-          chmod 0755 "$output_dir/binary-analysis-mcp"
-          python .xsec-binary-analysis-source/scripts/build_engine_bundle.py --target "$RUST_TARGET" --work-root "$RUNNER_TEMP/xsec-binary-analysis-engine-$RUST_TARGET" --output "$output_dir/binary-engine" --jobs 4
+          }
+          if [ -z "$PLUGIN_ID" ] || [ "$PLUGIN_ID" = "com.xsec.attack-path" ]; then
+            require_go_sidecar_layout attack-path-mcp
+            (cd .xsec-sidecar-sources/attack-path-mcp/sidecar && CGO_ENABLED=0 GOOS="$go_os" GOARCH="$go_arch" go build -trimpath -o "$output_dir/attack-path-mcp" ./cmd/attack-path-mcp)
+            [ -f "$output_dir/attack-path-mcp" ] && [ ! -L "$output_dir/attack-path-mcp" ] && [ -s "$output_dir/attack-path-mcp" ]
+            chmod 0755 "$output_dir/attack-path-mcp"
+          fi
+          if [ -z "$PLUGIN_ID" ] || [ "$PLUGIN_ID" = "com.xsec.asset-discovery" ]; then
+            require_go_sidecar_layout asset-discovery-mcp
+            (cd .xsec-sidecar-sources/asset-discovery-mcp/sidecar && CGO_ENABLED=0 GOOS="$go_os" GOARCH="$go_arch" go build -trimpath -o "$output_dir/asset-discovery-mcp" ./cmd/asset-discovery-mcp)
+            [ -f "$output_dir/asset-discovery-mcp" ] && [ ! -L "$output_dir/asset-discovery-mcp" ] && [ -s "$output_dir/asset-discovery-mcp" ]
+            chmod 0755 "$output_dir/asset-discovery-mcp"
+          fi
+          if [ -z "$PLUGIN_ID" ] || [ "$PLUGIN_ID" = "com.xsec.workspace.browser" ]; then
+            require_go_sidecar_layout browser-mcp
+            (cd .xsec-sidecar-sources/browser-mcp/sidecar && CGO_ENABLED=0 GOOS="$go_os" GOARCH="$go_arch" go build -trimpath -o "$output_dir/browser-mcp" ./cmd/browser-mcp)
+            [ -f "$output_dir/browser-mcp" ] && [ ! -L "$output_dir/browser-mcp" ] && [ -s "$output_dir/browser-mcp" ]
+            chmod 0755 "$output_dir/browser-mcp"
+          fi
+          if [ -z "$PLUGIN_ID" ] || [ "$PLUGIN_ID" = "com.xsec.system-terminal" ]; then
+            require_go_sidecar_layout system-terminal-mcp
+            (cd .xsec-sidecar-sources/system-terminal-mcp/sidecar && CGO_ENABLED=0 GOOS="$go_os" GOARCH="$go_arch" go build -trimpath -o "$output_dir/system-terminal-mcp" ./cmd/system-terminal-mcp)
+            [ -f "$output_dir/system-terminal-mcp" ] && [ ! -L "$output_dir/system-terminal-mcp" ] && [ -s "$output_dir/system-terminal-mcp" ]
+            chmod 0755 "$output_dir/system-terminal-mcp"
+          fi
+          if [ -z "$PLUGIN_ID" ] || [ "$PLUGIN_ID" = "com.xsec.code-audit" ]; then
+            require_go_sidecar_layout code-audit-mcp
+            (cd .xsec-sidecar-sources/code-audit-mcp/sidecar && CGO_ENABLED=0 GOOS="$go_os" GOARCH="$go_arch" go build -trimpath -o "$output_dir/code-audit-mcp" ./cmd/code-audit-mcp)
+            [ -f "$output_dir/code-audit-mcp" ] && [ ! -L "$output_dir/code-audit-mcp" ] && [ -s "$output_dir/code-audit-mcp" ]
+            chmod 0755 "$output_dir/code-audit-mcp"
+          fi
+          if [ -z "$PLUGIN_ID" ] || [ "$PLUGIN_ID" = "com.xsec.workspace.browser" ]; then
+            corepack enable
+            # Corepack picks the pnpm version from the browser plugin's package.json.
+            (cd .xsec-sidecar-sources/browser-mcp && pnpm install --frozen-lockfile)
+            case "$RUST_TARGET" in
+              aarch64-apple-darwin) runtime_platform="macos-arm64" ;;
+              x86_64-apple-darwin) runtime_platform="macos-x86_64" ;;
+              x86_64-unknown-linux-gnu) runtime_platform="linux-x86_64" ;;
+              *) echo "Unsupported browser runtime target: $RUST_TARGET" >&2; exit 1 ;;
+            esac
+            runtime_deploy="$RUNNER_TEMP/xsec-browser-runtime-deps-$RUST_TARGET"
+            [ ! -e "$runtime_deploy" ] || { echo "Browser runtime staging path already exists." >&2; exit 1; }
+            (cd .xsec-sidecar-sources/browser-mcp && pnpm deploy --prod --legacy "$runtime_deploy")
+            runtime_root="$output_dir/browser-runtime"
+            mkdir -p "$runtime_root/node/$runtime_platform" "$runtime_root/bridge"
+            python scripts/browser_node_runtime.py --platform "$runtime_platform" --output "$runtime_root/node/$runtime_platform/node"
+            printf '%s\n' 'v22.23.2' > "$runtime_root/node-version.txt"
+            python scripts/prepare_browser_runtime.py --source-node-modules "$runtime_deploy/node_modules" --destination-node-modules "$runtime_root/node_modules"
+            cp .xsec-sidecar-sources/browser-mcp/sidecar/internal/browser/bridge/*.mjs "$runtime_root/bridge/"
+            cp .xsec-sidecar-sources/browser-mcp/sidecar/internal/infrabrowser/cloak_launch.mjs "$runtime_root/bridge/"
+            runtime_node="$runtime_root/node/$runtime_platform/node"
+            [ "$("$runtime_node" --version)" = "v22.23.2" ]
+            (cd "$runtime_root" && "$runtime_node" --input-type=module -e 'await import("playwright-core"); await import("cloakbrowser")')
+          fi
+          if [ -z "$PLUGIN_ID" ] || [ "$PLUGIN_ID" = "com.xsec.binary-analysis" ]; then
+            cargo build --locked --release --package binary-analysis-mcp --target "$RUST_TARGET" --manifest-path .xsec-binary-analysis-source/Cargo.toml
+            binary_analysis_binary="$CARGO_TARGET_DIR/$RUST_TARGET/release/binary-analysis-mcp"
+            [ -f "$binary_analysis_binary" ] && [ ! -L "$binary_analysis_binary" ] && [ -s "$binary_analysis_binary" ]
+            cp "$binary_analysis_binary" "$output_dir/binary-analysis-mcp"
+            chmod 0755 "$output_dir/binary-analysis-mcp"
+            python .xsec-binary-analysis-source/scripts/build_engine_bundle.py --target "$RUST_TARGET" --work-root "$RUNNER_TEMP/xsec-binary-analysis-engine-$RUST_TARGET" --output "$output_dir/binary-engine" --jobs 4
+          fi
       - name: Build the reviewed native MCP sidecars
         if: ${{ matrix.shell == 'pwsh' }}
         shell: pwsh
         env:
+          PLUGIN_ID: ${{ inputs.plugin_id }}
           RUST_TARGET: ${{ matrix.rust_target }}
           CARGO_TARGET_DIR: ${{ runner.temp }}/xsec-native-sidecars-cargo
         run: |
           $ErrorActionPreference = 'Stop'
           $outputDirectory = Join-Path $env:RUNNER_TEMP 'xsec-native-sidecars'
           New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
+          Set-Content -LiteralPath (Join-Path $outputDirectory '.build-scope') -Value ($(if ($env:PLUGIN_ID) { $env:PLUGIN_ID } else { 'all' })) -Encoding ascii
           $env:CGO_ENABLED = '0'
           $env:GOOS = 'windows'
           $env:GOARCH = 'amd64'
-          foreach ($sidecarCmd in 'attack-path-mcp', 'asset-discovery-mcp', 'browser-mcp', 'system-terminal-mcp', 'code-audit-mcp') {
+          function Assert-GoSidecarLayout([string]$sidecarCmd) {
             $sidecarRoot = Join-Path ".xsec-sidecar-sources\$sidecarCmd" 'sidecar'
             if (-not (Test-Path -LiteralPath (Join-Path $sidecarRoot 'go.mod') -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $sidecarRoot "cmd\$sidecarCmd") -PathType Container)) {
               throw "Plugin source is missing sidecar\cmd\$sidecarCmd; each native plugin repository must contain its self-contained Go sidecar module."
             }
           }
-          Push-Location .xsec-sidecar-sources\attack-path-mcp\sidecar
-          try { go build -trimpath -o (Join-Path $outputDirectory 'attack-path-mcp') ./cmd/attack-path-mcp; if ($LASTEXITCODE -ne 0) { throw 'Attack-path MCP build failed' } }
-          finally { Pop-Location }
-          Push-Location .xsec-sidecar-sources\asset-discovery-mcp\sidecar
-          try { go build -trimpath -o (Join-Path $outputDirectory 'asset-discovery-mcp') ./cmd/asset-discovery-mcp; if ($LASTEXITCODE -ne 0) { throw 'Asset-discovery MCP build failed' } }
-          finally { Pop-Location }
-          Push-Location .xsec-sidecar-sources\browser-mcp\sidecar
-          try { go build -trimpath -o (Join-Path $outputDirectory 'browser-mcp') ./cmd/browser-mcp; if ($LASTEXITCODE -ne 0) { throw 'Browser MCP build failed' } }
-          finally { Pop-Location }
-          Push-Location .xsec-sidecar-sources\system-terminal-mcp\sidecar
-          try { go build -trimpath -o (Join-Path $outputDirectory 'system-terminal-mcp') ./cmd/system-terminal-mcp; if ($LASTEXITCODE -ne 0) { throw 'System-terminal MCP build failed' } }
-          finally { Pop-Location }
-          Push-Location .xsec-sidecar-sources\code-audit-mcp\sidecar
-          try { go build -trimpath -o (Join-Path $outputDirectory 'code-audit-mcp') ./cmd/code-audit-mcp; if ($LASTEXITCODE -ne 0) { throw 'Code-audit MCP build failed' } }
-          finally { Pop-Location }
-          foreach ($name in 'attack-path-mcp', 'asset-discovery-mcp', 'browser-mcp', 'system-terminal-mcp', 'code-audit-mcp') {
-            if (-not (Test-Path -LiteralPath (Join-Path $outputDirectory $name) -PathType Leaf)) { throw "$name binary is unavailable" }
+          if (-not $env:PLUGIN_ID -or $env:PLUGIN_ID -eq 'com.xsec.attack-path') {
+            Assert-GoSidecarLayout 'attack-path-mcp'
+            Push-Location .xsec-sidecar-sources\attack-path-mcp\sidecar
+            try { go build -trimpath -o (Join-Path $outputDirectory 'attack-path-mcp') ./cmd/attack-path-mcp; if ($LASTEXITCODE -ne 0) { throw 'Attack-path MCP build failed' } }
+            finally { Pop-Location }
+            if (-not (Test-Path -LiteralPath (Join-Path $outputDirectory 'attack-path-mcp') -PathType Leaf)) { throw 'attack-path-mcp binary is unavailable' }
           }
-          corepack enable
-          if ($LASTEXITCODE -ne 0) { throw 'corepack enable failed' }
-          # Corepack picks the pnpm version from the browser plugin's package.json.
-          Push-Location .xsec-sidecar-sources\browser-mcp
-          try {
-            pnpm install --frozen-lockfile
-            if ($LASTEXITCODE -ne 0) { throw 'pnpm install failed' }
+          if (-not $env:PLUGIN_ID -or $env:PLUGIN_ID -eq 'com.xsec.asset-discovery') {
+            Assert-GoSidecarLayout 'asset-discovery-mcp'
+            Push-Location .xsec-sidecar-sources\asset-discovery-mcp\sidecar
+            try { go build -trimpath -o (Join-Path $outputDirectory 'asset-discovery-mcp') ./cmd/asset-discovery-mcp; if ($LASTEXITCODE -ne 0) { throw 'Asset-discovery MCP build failed' } }
+            finally { Pop-Location }
+            if (-not (Test-Path -LiteralPath (Join-Path $outputDirectory 'asset-discovery-mcp') -PathType Leaf)) { throw 'asset-discovery-mcp binary is unavailable' }
           }
-          finally { Pop-Location }
-          $runtimeDeploy = Join-Path $env:RUNNER_TEMP "xsec-browser-runtime-deps-$env:RUST_TARGET"
-          if (Test-Path -LiteralPath $runtimeDeploy) { throw 'Browser runtime staging path already exists' }
-          Push-Location .xsec-sidecar-sources\browser-mcp
-          try {
-            pnpm deploy --prod --legacy $runtimeDeploy
-            if ($LASTEXITCODE -ne 0) { throw 'pnpm deploy failed' }
+          if (-not $env:PLUGIN_ID -or $env:PLUGIN_ID -eq 'com.xsec.workspace.browser') {
+            Assert-GoSidecarLayout 'browser-mcp'
+            Push-Location .xsec-sidecar-sources\browser-mcp\sidecar
+            try { go build -trimpath -o (Join-Path $outputDirectory 'browser-mcp') ./cmd/browser-mcp; if ($LASTEXITCODE -ne 0) { throw 'Browser MCP build failed' } }
+            finally { Pop-Location }
+            if (-not (Test-Path -LiteralPath (Join-Path $outputDirectory 'browser-mcp') -PathType Leaf)) { throw 'browser-mcp binary is unavailable' }
           }
-          finally { Pop-Location }
-          $runtimeRoot = Join-Path $outputDirectory 'browser-runtime'
-          New-Item -ItemType Directory -Path (Join-Path $runtimeRoot 'node\windows-x86_64') -Force | Out-Null
-          New-Item -ItemType Directory -Path (Join-Path $runtimeRoot 'bridge') -Force | Out-Null
-          python scripts/browser_node_runtime.py --platform windows-x86_64 --output (Join-Path $runtimeRoot 'node\windows-x86_64\node.exe')
-          if ($LASTEXITCODE -ne 0) { throw 'Pinned browser Node runtime preparation failed' }
-          Set-Content -LiteralPath (Join-Path $runtimeRoot 'node-version.txt') -Value 'v22.23.2' -NoNewline -Encoding ascii
-          python scripts/prepare_browser_runtime.py --source-node-modules (Join-Path $runtimeDeploy 'node_modules') --destination-node-modules (Join-Path $runtimeRoot 'node_modules')
-          if ($LASTEXITCODE -ne 0) { throw 'Locked browser Node dependencies could not be materialized' }
-          Get-ChildItem -LiteralPath .xsec-sidecar-sources\browser-mcp\sidecar\internal\browser\bridge -Filter '*.mjs' -File | Copy-Item -Destination (Join-Path $runtimeRoot 'bridge')
-          Copy-Item -LiteralPath .xsec-sidecar-sources\browser-mcp\sidecar\internal\infrabrowser\cloak_launch.mjs -Destination (Join-Path $runtimeRoot 'bridge')
-          $runtimeNode = Join-Path $runtimeRoot 'node\windows-x86_64\node.exe'
-          if ((& $runtimeNode --version) -ne 'v22.23.2') { throw 'Packed browser Node version mismatch' }
-          Push-Location $runtimeRoot
-          try { & $runtimeNode --input-type=module -e 'await import("playwright-core"); await import("cloakbrowser")'; if ($LASTEXITCODE -ne 0) { throw 'Packed browser Node dependencies are not loadable' } }
-          finally { Pop-Location }
-          cargo build --locked --release --package binary-analysis-mcp --target $env:RUST_TARGET --manifest-path .xsec-binary-analysis-source/Cargo.toml
-          $binaryAnalysisBinary = Join-Path $env:CARGO_TARGET_DIR "$env:RUST_TARGET/release/binary-analysis-mcp.exe"
-          if (-not (Test-Path -LiteralPath $binaryAnalysisBinary -PathType Leaf)) { throw 'Binary-analysis MCP binary is unavailable' }
-          Copy-Item -LiteralPath $binaryAnalysisBinary -Destination (Join-Path $outputDirectory 'binary-analysis-mcp')
+          if (-not $env:PLUGIN_ID -or $env:PLUGIN_ID -eq 'com.xsec.system-terminal') {
+            Assert-GoSidecarLayout 'system-terminal-mcp'
+            Push-Location .xsec-sidecar-sources\system-terminal-mcp\sidecar
+            try { go build -trimpath -o (Join-Path $outputDirectory 'system-terminal-mcp') ./cmd/system-terminal-mcp; if ($LASTEXITCODE -ne 0) { throw 'System-terminal MCP build failed' } }
+            finally { Pop-Location }
+            if (-not (Test-Path -LiteralPath (Join-Path $outputDirectory 'system-terminal-mcp') -PathType Leaf)) { throw 'system-terminal-mcp binary is unavailable' }
+          }
+          if (-not $env:PLUGIN_ID -or $env:PLUGIN_ID -eq 'com.xsec.code-audit') {
+            Assert-GoSidecarLayout 'code-audit-mcp'
+            Push-Location .xsec-sidecar-sources\code-audit-mcp\sidecar
+            try { go build -trimpath -o (Join-Path $outputDirectory 'code-audit-mcp') ./cmd/code-audit-mcp; if ($LASTEXITCODE -ne 0) { throw 'Code-audit MCP build failed' } }
+            finally { Pop-Location }
+            if (-not (Test-Path -LiteralPath (Join-Path $outputDirectory 'code-audit-mcp') -PathType Leaf)) { throw 'code-audit-mcp binary is unavailable' }
+          }
+          if (-not $env:PLUGIN_ID -or $env:PLUGIN_ID -eq 'com.xsec.workspace.browser') {
+            corepack enable
+            if ($LASTEXITCODE -ne 0) { throw 'corepack enable failed' }
+            # Corepack picks the pnpm version from the browser plugin's package.json.
+            Push-Location .xsec-sidecar-sources\browser-mcp
+            try {
+              pnpm install --frozen-lockfile
+              if ($LASTEXITCODE -ne 0) { throw 'pnpm install failed' }
+            }
+            finally { Pop-Location }
+            $runtimeDeploy = Join-Path $env:RUNNER_TEMP "xsec-browser-runtime-deps-$env:RUST_TARGET"
+            if (Test-Path -LiteralPath $runtimeDeploy) { throw 'Browser runtime staging path already exists' }
+            Push-Location .xsec-sidecar-sources\browser-mcp
+            try {
+              pnpm deploy --prod --legacy $runtimeDeploy
+              if ($LASTEXITCODE -ne 0) { throw 'pnpm deploy failed' }
+            }
+            finally { Pop-Location }
+            $runtimeRoot = Join-Path $outputDirectory 'browser-runtime'
+            New-Item -ItemType Directory -Path (Join-Path $runtimeRoot 'node\windows-x86_64') -Force | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path $runtimeRoot 'bridge') -Force | Out-Null
+            python scripts/browser_node_runtime.py --platform windows-x86_64 --output (Join-Path $runtimeRoot 'node\windows-x86_64\node.exe')
+            if ($LASTEXITCODE -ne 0) { throw 'Pinned browser Node runtime preparation failed' }
+            Set-Content -LiteralPath (Join-Path $runtimeRoot 'node-version.txt') -Value 'v22.23.2' -NoNewline -Encoding ascii
+            python scripts/prepare_browser_runtime.py --source-node-modules (Join-Path $runtimeDeploy 'node_modules') --destination-node-modules (Join-Path $runtimeRoot 'node_modules')
+            if ($LASTEXITCODE -ne 0) { throw 'Locked browser Node dependencies could not be materialized' }
+            Get-ChildItem -LiteralPath .xsec-sidecar-sources\browser-mcp\sidecar\internal\browser\bridge -Filter '*.mjs' -File | Copy-Item -Destination (Join-Path $runtimeRoot 'bridge')
+            Copy-Item -LiteralPath .xsec-sidecar-sources\browser-mcp\sidecar\internal\infrabrowser\cloak_launch.mjs -Destination (Join-Path $runtimeRoot 'bridge')
+            $runtimeNode = Join-Path $runtimeRoot 'node\windows-x86_64\node.exe'
+            if ((& $runtimeNode --version) -ne 'v22.23.2') { throw 'Packed browser Node version mismatch' }
+            Push-Location $runtimeRoot
+            try { & $runtimeNode --input-type=module -e 'await import("playwright-core"); await import("cloakbrowser")'; if ($LASTEXITCODE -ne 0) { throw 'Packed browser Node dependencies are not loadable' } }
+            finally { Pop-Location }
+          }
+          if (-not $env:PLUGIN_ID -or $env:PLUGIN_ID -eq 'com.xsec.binary-analysis') {
+            cargo build --locked --release --package binary-analysis-mcp --target $env:RUST_TARGET --manifest-path .xsec-binary-analysis-source/Cargo.toml
+            $binaryAnalysisBinary = Join-Path $env:CARGO_TARGET_DIR "$env:RUST_TARGET/release/binary-analysis-mcp.exe"
+            if (-not (Test-Path -LiteralPath $binaryAnalysisBinary -PathType Leaf)) { throw 'Binary-analysis MCP binary is unavailable' }
+            Copy-Item -LiteralPath $binaryAnalysisBinary -Destination (Join-Path $outputDirectory 'binary-analysis-mcp')
+          }
       - name: Build the Windows binary-analysis engine bundle
-        if: ${{ matrix.shell == 'pwsh' }}
+        if: ${{ matrix.shell == 'pwsh' && (inputs.plugin_id == '' || inputs.plugin_id == 'com.xsec.binary-analysis') }}
         shell: msys2 {0}
         env:
           RUST_TARGET: ${{ matrix.rust_target }}
