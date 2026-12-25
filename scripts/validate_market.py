@@ -128,6 +128,11 @@ BROWSER_SURFACE_PLUGIN_API_RANGE = "^1.4.0"
 TRAFFIC_PAYLOAD_PLUGIN_API_RANGE = "^1.5.0"
 TERMINAL_MUTATION_PLUGIN_API_RANGE = "^1.7.0"
 TERMINAL_AGENT_TOOLS_PLUGIN_API_RANGE = "^1.9.0"
+HOST_SDK_V2_PLUGIN_API_RANGE = "^2.0.0"
+HOST_SDK_V2_SETTINGS_METHODS = {
+    "host.config.get": ("pluginData.read", "plugin"),
+    "host.config.set": ("pluginData.write", "plugin"),
+}
 # RPC methods that Desktop's native terminal and MCP sidecar call through the
 # host. The webview never requests them, so the frontend reference rule skips
 # them for that plugin only.
@@ -139,6 +144,11 @@ HOST_CONSUMED_FRONTEND_RPC_METHODS: dict[str, frozenset[str]] = {
             "xsec.terminal.list",
             "xsec.terminal.profiles",
             "xsec.terminal.reveal",
+            "host.terminal.attach",
+            "host.terminal.detach",
+            "host.terminal.list",
+            "host.terminal.profiles",
+            "host.terminal.reveal",
         }
     ),
 }
@@ -1584,6 +1594,8 @@ def validate_approvals_frontend(manifest: dict[str, object], source: str, label:
     if not isinstance(permissions, dict) or not {"workspace.session.read", "pluginData.read", "pluginData.write"}.issubset(permissions):
         fail(f"{label} must declare the approvals session read permission and plugin settings permissions")
     engines = desktop.get("engines")
+    if isinstance(engines, dict) and engines.get("pluginApi") == HOST_SDK_V2_PLUGIN_API_RANGE:
+        return
     if not isinstance(engines, dict) or engines.get("pluginApi") != APPROVALS_FRONTEND_PLUGIN_API_RANGE:
         fail(f"{label} must require plugin API 1.2 for the approvals frontend")
     activation_events = desktop.get("activationEvents")
@@ -2972,7 +2984,8 @@ def validate_official_frontend(manifest: dict[str, object], source: str, label: 
     if not isinstance(desktop, dict):
         fail(f"{label} has invalid XSEC Desktop extension metadata")
     engines = desktop.get("engines")
-    if not isinstance(engines, dict) or engines.get("pluginApi") not in {
+    plugin_api = engines.get("pluginApi") if isinstance(engines, dict) else None
+    if plugin_api not in {
         OFFICIAL_FRONTEND_PLUGIN_API_RANGE,
         WORKSPACE_TOOL_NAVIGATION_PLUGIN_API_RANGE,
         WORKSPACE_COMPOSER_PLUGIN_API_RANGE,
@@ -2980,6 +2993,7 @@ def validate_official_frontend(manifest: dict[str, object], source: str, label: 
         TRAFFIC_PAYLOAD_PLUGIN_API_RANGE,
         TERMINAL_MUTATION_PLUGIN_API_RANGE,
         TERMINAL_AGENT_TOOLS_PLUGIN_API_RANGE,
+        HOST_SDK_V2_PLUGIN_API_RANGE,
     }:
         fail(f"{label} must require plugin API 1.2 or a later supported version")
     frontend_api = desktop.get("frontendApi")
@@ -2988,17 +3002,19 @@ def validate_official_frontend(manifest: dict[str, object], source: str, label: 
     methods = frontend_api.get("methods")
     if not isinstance(methods, dict) or not methods:
         fail(f"{label} must declare at least one host RPC method")
-    composer_methods = frontend_methods_with_capability(methods, "workspace.composer.write")
-    browser_surface_methods = frontend_methods_require_browser_surface_api(methods)
-    payload_stream_open = "xsec.traffic.payload.open" in methods
-    if payload_stream_open and engines.get("pluginApi") != TRAFFIC_PAYLOAD_PLUGIN_API_RANGE:
-        fail(f"{label} must require plugin API 1.5 for Traffic payload streams")
-    if not payload_stream_open and browser_surface_methods and engines.get("pluginApi") != BROWSER_SURFACE_PLUGIN_API_RANGE:
-        fail(f"{label} must require plugin API 1.4 for browser surface methods")
-    if not payload_stream_open and composer_methods and engines.get("pluginApi") != WORKSPACE_COMPOSER_PLUGIN_API_RANGE:
-        fail(f"{label} must require plugin API 1.4 for workspace Composer writes")
-    if "xsec.workspace.tool.open" in methods and not payload_stream_open and not composer_methods and not browser_surface_methods and engines.get("pluginApi") != WORKSPACE_TOOL_NAVIGATION_PLUGIN_API_RANGE:
-        fail(f"{label} must require plugin API 1.3 for workspace tool navigation")
+    is_host_v2 = plugin_api == HOST_SDK_V2_PLUGIN_API_RANGE
+    if not is_host_v2:
+        composer_methods = frontend_methods_with_capability(methods, "workspace.composer.write")
+        browser_surface_methods = frontend_methods_require_browser_surface_api(methods)
+        payload_stream_open = "xsec.traffic.payload.open" in methods
+        if payload_stream_open and plugin_api != TRAFFIC_PAYLOAD_PLUGIN_API_RANGE:
+            fail(f"{label} must require plugin API 1.5 for Traffic payload streams")
+        if not payload_stream_open and browser_surface_methods and plugin_api != BROWSER_SURFACE_PLUGIN_API_RANGE:
+            fail(f"{label} must require plugin API 1.4 for browser surface methods")
+        if not payload_stream_open and composer_methods and plugin_api != WORKSPACE_COMPOSER_PLUGIN_API_RANGE:
+            fail(f"{label} must require plugin API 1.4 for workspace Composer writes")
+        if "xsec.workspace.tool.open" in methods and not payload_stream_open and not composer_methods and not browser_surface_methods and plugin_api != WORKSPACE_TOOL_NAVIGATION_PLUGIN_API_RANGE:
+            fail(f"{label} must require plugin API 1.3 for workspace tool navigation")
     lowered = source.lower()
     for marker in FORBIDDEN_OFFICIAL_FRONTEND_MARKERS:
         if marker.lower() in lowered:
@@ -3012,6 +3028,13 @@ def validate_official_frontend(manifest: dict[str, object], source: str, label: 
         fail(f"{label} must export an executable activate(host)")
     if frontend_contains_dynamic_evaluator(tokens):
         fail(f"{label} contains a dynamic JavaScript evaluator")
+    if is_host_v2:
+        for method_name, descriptor in methods.items():
+            if not isinstance(method_name, str) or not method_name.startswith(("host.", "xsec.")):
+                fail(f"{label} Host SDK v2 frontend must declare host.* or xsec.* RPC methods ({method_name})")
+            if not isinstance(descriptor, dict) or not descriptor.get("capability") or not descriptor.get("binding"):
+                fail(f"{label} Host SDK v2 RPC method {method_name} must declare capability and binding")
+        return
     if manifest.get("name") == APPROVALS_PLUGIN_ID:
         # validate_approvals_frontend pins the exact reviewed approvals source
         # instead of proving reachability, so its class-based pages need not
@@ -3066,7 +3089,9 @@ def validate_official_settings_contract(manifest: dict[str, object], label: str)
         fail(f"{label} must declare pluginData read/write permissions for settings")
     frontend_api = desktop.get("frontendApi")
     methods = frontend_api.get("methods") if isinstance(frontend_api, dict) else None
-    expected_methods = contract["methods"]
+    engines = desktop.get("engines")
+    is_host_v2 = isinstance(engines, dict) and engines.get("pluginApi") == HOST_SDK_V2_PLUGIN_API_RANGE
+    expected_methods = HOST_SDK_V2_SETTINGS_METHODS if is_host_v2 else contract["methods"]
     if not isinstance(methods, dict) or not isinstance(expected_methods, dict):
         fail(f"{label} has no settings RPC declaration")
     for method, descriptor_contract in expected_methods.items():
@@ -3074,6 +3099,8 @@ def validate_official_settings_contract(manifest: dict[str, object], label: str)
         descriptor = methods.get(method)
         if not isinstance(descriptor, dict) or descriptor.get("capability") != capability or descriptor.get("binding") != binding:
             fail(f"{label} must bind {method} to the canonical plugin settings permission")
+    if is_host_v2:
+        return
     optional_methods = contract.get("optionalMethods", {})
     if not isinstance(optional_methods, dict):
         fail(f"{label} has invalid optional settings RPC declarations")
