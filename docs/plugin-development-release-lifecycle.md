@@ -42,8 +42,7 @@ Registry 路径生成。完整约束见[注册与源码合约](first-party-plugi
 | --- | --- |
 | `maintenance` | `release` 或 `align_desktop_defaults` |
 | `plugin_id` | 已注册外部插件 ID；空值选择内置发布器 |
-| `source_sha` | 已注册源码仓库的精确 40 位小写提交 SHA |
-| `native_sidecars_source_sha` | 发布器要求的 Desktop `main` 精确 SHA，用于受控原生 sidecar 构建 |
+| `source_sha` | 已注册源码仓库的精确 40 位小写提交 SHA；官方 Go 原生 sidecar 直接从此提交的 `sidecar/cmd/<name>-mcp` 构建 |
 | `reconcile_delivery_key`、`reconcile_dispatch_nonce` | 自动 reconcile 回执绑定；普通手工发布留空 |
 
 当前手动入口不接受 `channel` 或 `release_id`。部分内部 schema 仍有历史渠道字段，
@@ -53,7 +52,7 @@ Registry 路径生成。完整约束见[注册与源码合约](first-party-plugi
 
 同一 SemVer 不能对应不同 package bytes。`releaseId` 绑定 version、engine 条件与各目标
 artifact 摘要；它不等于某个 archive 的 SHA-256。内容变化须提高版本。
-native sidecar 在同一 Desktop revision 下重建时，只对已发布版本做校验并保留其 artifact（见
+native sidecar 在同一 source revision 下重建时，只对已发布版本做校验并保留其 artifact（见
 [运行时合约](agent-plugins-runtime-contract.md)）；新版本在同一 revision 下不能带新的 sidecar 字节，
 新的 sidecar 字节须随新的 source revision 发布。
 

@@ -62,7 +62,8 @@ users still confirm the plugin's permissions when they install it.
    ```
 
    Running it needs permission to trigger workflows in `xsec-labs/xsec-plugins`.
-   Native MCP sidecars additionally need `-f native_sidecars_source_sha=<xSecDesktop main SHA>`.
+   Official Go native MCP sidecars build directly from the plugin repository's `source_sha`
+   (`sidecar/cmd/<name>-mcp`).
    Follow the generated Factory PR through the finalizer as described in
    [Development and publication](docs/plugin-development-release-lifecycle.md).
 4. **Read the result back**: the new version in `.agents/plugins/marketplace.json`, then in
