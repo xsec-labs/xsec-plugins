@@ -2486,7 +2486,7 @@ export function renderPlaceholder() {}
         )
         signing_job = workflow.split("  sign-and-publish:\n", 1)[1].split("    runs-on:", 1)[0]
         self.assertIn(
-            "needs: [enforce-publish-ref, classify-generated-main-change, resolve-binary-analysis-source, resolve-jwt-analysis-source, build-native-sidecars]",
+            "needs: [enforce-publish-ref, classify-generated-main-change, resolve-go-sidecar-sources, resolve-binary-analysis-source, resolve-jwt-analysis-source, build-native-sidecars]",
             signing_job,
         )
         self.assertIn("always()", signing_job)
@@ -2502,16 +2502,17 @@ export function renderPlaceholder() {}
             steps.index("actions/checkout@v4"),
         )
         sidecar_job = workflow.split("  build-native-sidecars:\n", 1)[1].split("  sign-and-publish:\n", 1)[0]
-        self.assertIn("XSEC_DESKTOP_SIDECAR_SOURCE_APP_ID", sidecar_job)
-        self.assertIn("repository: xsec-labs/xSecDesktop", sidecar_job)
-        self.assertIn("ref: ${{ inputs.native_sidecars_source_sha }}", sidecar_job)
-        self.assertIn("repos/xsec-labs/xSecDesktop/commits/main", sidecar_job)
+        self.assertNotIn("XSEC_DESKTOP_SIDECAR_SOURCE_APP_ID", sidecar_job)
+        self.assertNotIn("xsec-labs/xSecDesktop", sidecar_job)
+        self.assertNotIn("native_sidecars_source_sha", workflow)
+        self.assertIn("repository: xsec-labs/xsec-plugin-attack-path", sidecar_job)
+        self.assertIn("repository: xsec-labs/xsec-plugin-asset-discovery", sidecar_job)
+        self.assertIn("repository: xsec-labs/xsec-plugin-browser", sidecar_job)
+        self.assertIn("repository: xsec-labs/xsec-plugin-system-terminal", sidecar_job)
+        self.assertIn("repository: xsec-labs/xsec-plugin-code-audit", sidecar_job)
         self.assertIn("go build -trimpath -o", sidecar_job)
         self.assertIn("CGO_ENABLED=0", sidecar_job)
-        self.assertIn("./cmd/attack-path-mcp", sidecar_job)
-        self.assertIn("./cmd/asset-discovery-mcp", sidecar_job)
-        self.assertIn("./cmd/system-terminal-mcp", sidecar_job)
-        self.assertIn("./cmd/code-audit-mcp", sidecar_job)
+        self.assertIn("sidecar/cmd/$sidecar_cmd", sidecar_job)
         self.assertIn("xsec-native-sidecars-${{ matrix.rust_target }}", sidecar_job)
         self.assertIn(
             'for native_plugin in com.xsec.attack-path com.xsec.asset-discovery com.xsec.workspace.browser '
@@ -2571,17 +2572,14 @@ export function renderPlaceholder() {}
         self.assertIn('binary-engine', steps)
         self.assertIn('BINARY_ANALYSIS_SOURCE_SHA:', steps)
         self.assertIn('source_revisions+=("--native-sidecar-source-revision-for" "$native_plugin=$BINARY_ANALYSIS_SOURCE_SHA")', steps)
+        self.assertIn('source_revisions+=("--native-sidecar-source-revision-for" "$native_plugin=$ATTACK_PATH_SOURCE_SHA")', steps)
+        self.assertIn('source_revisions+=("--native-sidecar-source-revision-for" "$native_plugin=$ASSET_DISCOVERY_SOURCE_SHA")', steps)
+        self.assertIn('source_revisions+=("--native-sidecar-source-revision-for" "$native_plugin=$BROWSER_SOURCE_SHA")', steps)
+        self.assertIn('source_revisions+=("--native-sidecar-source-revision-for" "$native_plugin=$SYSTEM_TERMINAL_SOURCE_SHA")', steps)
+        self.assertIn('source_revisions+=("--native-sidecar-source-revision-for" "$native_plugin=$CODE_AUDIT_SOURCE_SHA")', steps)
         self.assertIn("--native-sidecar-source-revision-for", steps)
-        self.assertIn("--native-sidecar-source-revision", steps)
-        self.assertIn("NATIVE_SIDECARS_SOURCE_SHA: ${{ inputs.native_sidecars_source_sha }}", steps)
-        self.assertIn(
-            'build_args=(--clean --native-sidecar-source-revision "$NATIVE_SIDECARS_SOURCE_SHA")',
-            steps,
-        )
-        self.assertNotIn(
-            'build_args=(--clean --native-sidecar-source-revision "${{ inputs.native_sidecars_source_sha }}")',
-            steps,
-        )
+        self.assertIn('build_args=(--clean)', steps)
+        self.assertNotIn("NATIVE_SIDECARS_SOURCE_SHA", steps)
 
     def test_native_sidecar_shell_steps_name_their_shell_on_windows(self) -> None:
         import yaml
@@ -2685,8 +2683,8 @@ export function renderPlaceholder() {}
             # Corepack resolves pnpm from the current directory's package.json;
             # --dir from this repository's root would pick its default pnpm.
             self.assertNotIn("pnpm --dir", text)
-            self.assertIn("(cd .xsec-desktop-source && pnpm install --frozen-lockfile)", text)
-            self.assertIn("Push-Location .xsec-desktop-source", text)
+            self.assertIn("(cd .xsec-sidecar-sources/browser-mcp && pnpm install --frozen-lockfile)", text)
+            self.assertIn("Push-Location .xsec-sidecar-sources\\browser-mcp", text)
             self.assertNotIn("cache: pnpm", text)
 
     def test_jwt_analysis_sidecar_is_built_from_its_pinned_source(self) -> None:

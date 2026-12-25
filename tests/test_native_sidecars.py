@@ -1244,7 +1244,7 @@ class NativeSidecarFactoryTests(unittest.TestCase):
             self.assertEqual({(artifact["os"], artifact["arch"]) for artifact in artifacts}, expected)
             self.assertNotIn(("any", "any"), {(artifact["os"], artifact["arch"]) for artifact in artifacts})
             provenance = release["releases"][0]["nativeSidecarProvenance"]
-            self.assertEqual(provenance["source"]["repository"], "xsec-labs/xSecDesktop")
+            self.assertEqual(provenance["source"]["repository"], "xsec-labs/xsec-plugin-attack-path")
             self.assertEqual(provenance["source"]["revision"], SOURCE_REVISION)
             self.assertEqual(
                 provenance["targetMatrixVersion"],

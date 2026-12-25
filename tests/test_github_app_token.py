@@ -364,27 +364,19 @@ def make_handler(github: FakeGitHub) -> type[BaseHTTPRequestHandler]:
 class ReleaseWorkflowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        cls.raw = WORKFLOW.read_text(encoding="utf-8")
+        workflow = yaml.safe_load(cls.raw)
         cls.steps = workflow["jobs"]["release"]["steps"]
         cls.publish = next(step for step in cls.steps if step.get("name", "").startswith("Publish each pending plugin"))
         cls.script = cls.publish["run"]
 
-    def test_no_desktop_token_is_minted_when_the_job_starts(self) -> None:
+    def test_release_workflow_does_not_depend_on_desktop_source(self) -> None:
         minting_actions = [step for step in self.steps if str(step.get("uses", "")).startswith("actions/create-github-app-token")]
         self.assertEqual(minting_actions, [])
-        self.assertNotIn("DESKTOP_TOKEN", self.publish.get("env", {}))
-        self.assertEqual(
-            self.publish["env"]["DESKTOP_APP_KEY"],
-            "${{ secrets.XSEC_DESKTOP_SIDECAR_SOURCE_APP_PRIVATE_KEY }}",
-        )
-
-    def test_token_is_minted_then_revoked_around_the_desktop_lookup(self) -> None:
-        publish_once = self.script.index("publish_once() {")
-        mint = self.script.index("scripts/github_app_token.py", publish_once)
-        lookup = self.script.index("repos/xsec-labs/xSecDesktop/commits/main", mint)
-        revoke = self.script.index("/installation/token", lookup)
-        self.assertLess(mint, lookup)
-        self.assertLess(lookup, revoke)
+        self.assertNotIn("XSEC_DESKTOP_SIDECAR_SOURCE_APP_ID", self.raw)
+        self.assertNotIn("XSEC_DESKTOP_SIDECAR_SOURCE_APP_PRIVATE_KEY", self.raw)
+        self.assertNotIn("xSecDesktop", self.raw)
+        self.assertNotIn("native_sidecars_source_sha", self.raw)
 
     def test_publish_script_parses_as_bash(self) -> None:
         result = subprocess.run(["bash", "-n"], input=self.script, text=True, capture_output=True, check=False)

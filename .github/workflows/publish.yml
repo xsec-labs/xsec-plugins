@@ -25,10 +25,6 @@ on:
         description: Exact lowercase 40-character SHA in the registered external repository.
         required: false
         type: string
-      native_sidecars_source_sha:
-        description: Exact lowercase 40-character xSecDesktop main SHA used to build the reviewed native MCP sidecars.
-        required: false
-        type: string
       reconcile_delivery_key:
         description: Opaque trusted source-delivery key used only to return a reconciler receipt.
         required: false
@@ -65,7 +61,6 @@ jobs:
           CHANNEL: beta
           PLUGIN_ID: ${{ inputs.plugin_id }}
           SOURCE_SHA: ${{ inputs.source_sha }}
-          NATIVE_SIDECARS_SOURCE_SHA: ${{ inputs.native_sidecars_source_sha }}
           RELEASE_ID: ""
           EXPECTED_BETA_SHA: ""
           SMOKE_RUN_URL: ""
@@ -110,20 +105,6 @@ jobs:
             release|align_desktop_defaults) ;;
             *) echo "maintenance must be release or align_desktop_defaults." >&2; exit 1 ;;
           esac
-          requires_native_sidecars=false
-          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$maintenance" = "release" ] \
-            && { [ -z "$PLUGIN_ID" ] || [ "$channel" = "beta" ]; }; then
-            requires_native_sidecars=true
-          fi
-          if "$requires_native_sidecars"; then
-            [[ "$NATIVE_SIDECARS_SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]] || {
-              echo "Beta packaging requires native_sidecars_source_sha from xSecDesktop main." >&2
-              exit 1
-            }
-          elif [ -n "$NATIVE_SIDECARS_SOURCE_SHA" ]; then
-            echo "native_sidecars_source_sha is valid only when the Factory rebuilds Beta artifacts." >&2
-            exit 1
-          fi
           if [ -n "$RECONCILE_DELIVERY_KEY" ] && ! [[ "$RECONCILE_DELIVERY_KEY" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$ ]]; then
             echo "reconcile_delivery_key is not a bounded delivery identifier." >&2
             exit 1
@@ -223,6 +204,51 @@ jobs:
           else
             echo "generated=false" >> "$GITHUB_OUTPUT"
           fi
+  resolve-go-sidecar-sources:
+    needs: [enforce-publish-ref, classify-generated-main-change]
+    if: ${{ needs.enforce-publish-ref.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      attack_path_sha: ${{ steps.sources.outputs.attack_path_sha }}
+      asset_discovery_sha: ${{ steps.sources.outputs.asset_discovery_sha }}
+      browser_sha: ${{ steps.sources.outputs.browser_sha }}
+      system_terminal_sha: ${{ steps.sources.outputs.system_terminal_sha }}
+      code_audit_sha: ${{ steps.sources.outputs.code_audit_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+      - name: Resolve exact Go sidecar plugin source revisions
+        id: sources
+        env:
+          PLUGIN_ID: ${{ inputs.plugin_id }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          CHANNEL: ${{ needs.enforce-publish-ref.outputs.channel }}
+        run: |
+          set -euo pipefail
+          resolve_sha() {
+            local id="$1" key="$2" sha=""
+            if [ "$PLUGIN_ID" = "$id" ] && [ "$CHANNEL" = "beta" ]; then
+              sha="$SOURCE_SHA"
+            else
+              sha="$(git rev-parse "HEAD:plugins/$id")"
+            fi
+            [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || {
+              echo "$id source revision is not a gitlink or exact source SHA." >&2
+              exit 1
+            }
+            echo "${key}=${sha}" >> "$GITHUB_OUTPUT"
+          }
+          resolve_sha com.xsec.attack-path attack_path_sha
+          resolve_sha com.xsec.asset-discovery asset_discovery_sha
+          resolve_sha com.xsec.workspace.browser browser_sha
+          resolve_sha com.xsec.system-terminal system_terminal_sha
+          resolve_sha com.xsec.code-audit code_audit_sha
   resolve-binary-analysis-source:
     needs: [enforce-publish-ref, classify-generated-main-change]
     if: ${{ needs.enforce-publish-ref.result == 'success' && github.ref == 'refs/heads/main' }}
@@ -308,7 +334,7 @@ jobs:
           fi
           echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
   build-native-sidecars:
-    needs: [enforce-publish-ref, classify-generated-main-change, resolve-binary-analysis-source, resolve-jwt-analysis-source]
+    needs: [enforce-publish-ref, classify-generated-main-change, resolve-go-sidecar-sources, resolve-binary-analysis-source, resolve-jwt-analysis-source]
     if: >-
       ${{ needs.enforce-publish-ref.result == 'success' && needs.classify-generated-main-change.outputs.generated != 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.maintenance != 'align_desktop_defaults' }}
     runs-on: ${{ matrix.runner }}
@@ -343,54 +369,111 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
           submodules: false
-      - name: Require the dedicated read-only Desktop source App
+      - name: Require the read-only Marketplace Source App for Go sidecar plugins
         env:
-          XSEC_DESKTOP_SIDECAR_SOURCE_APP_ID: ${{ secrets.XSEC_DESKTOP_SIDECAR_SOURCE_APP_ID }}
-          XSEC_DESKTOP_SIDECAR_SOURCE_APP_PRIVATE_KEY: ${{ secrets.XSEC_DESKTOP_SIDECAR_SOURCE_APP_PRIVATE_KEY }}
+          XSEC_MARKETPLACE_SOURCE_APP_ID: ${{ secrets.XSEC_MARKETPLACE_SOURCE_APP_ID }}
+          XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY: ${{ secrets.XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY }}
         shell: bash
         run: |
           set -euo pipefail
-          [ -n "$XSEC_DESKTOP_SIDECAR_SOURCE_APP_ID" ]
-          [ -n "$XSEC_DESKTOP_SIDECAR_SOURCE_APP_PRIVATE_KEY" ]
-      - name: Create a scoped Desktop source token
-        id: desktop-source-token
+          [ -n "$XSEC_MARKETPLACE_SOURCE_APP_ID" ] && [ -n "$XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY" ] || {
+            echo "Go sidecar builds require the read-only Marketplace Source App." >&2
+            exit 1
+          }
+      - name: Create a scoped Go sidecar plugins source token
+        id: go-sidecars-source-token
         uses: actions/create-github-app-token@v2
         with:
-          app-id: ${{ secrets.XSEC_DESKTOP_SIDECAR_SOURCE_APP_ID }}
-          private-key: ${{ secrets.XSEC_DESKTOP_SIDECAR_SOURCE_APP_PRIVATE_KEY }}
+          app-id: ${{ secrets.XSEC_MARKETPLACE_SOURCE_APP_ID }}
+          private-key: ${{ secrets.XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY }}
           owner: xsec-labs
-          repositories: xSecDesktop
+          repositories: |
+            xsec-plugin-attack-path
+            xsec-plugin-asset-discovery
+            xsec-plugin-browser
+            xsec-plugin-system-terminal
+            xsec-plugin-code-audit
           permission-contents: read
-      - name: Check out the exact Desktop source revision
+      - name: Check out the exact attack-path source revision
         uses: actions/checkout@v4
         with:
-          repository: xsec-labs/xSecDesktop
+          repository: xsec-labs/xsec-plugin-attack-path
           github-server-url: https://github.com
-          ref: ${{ inputs.native_sidecars_source_sha }}
-          token: ${{ steps.desktop-source-token.outputs.token }}
-          path: .xsec-desktop-source
+          ref: ${{ needs.resolve-go-sidecar-sources.outputs.attack_path_sha }}
+          token: ${{ steps.go-sidecars-source-token.outputs.token }}
+          path: .xsec-sidecar-sources/attack-path-mcp
           fetch-depth: 1
           persist-credentials: false
           submodules: false
           lfs: false
-      - name: Verify the source revision is current Desktop main
+      - name: Check out the exact asset-discovery source revision
+        uses: actions/checkout@v4
+        with:
+          repository: xsec-labs/xsec-plugin-asset-discovery
+          github-server-url: https://github.com
+          ref: ${{ needs.resolve-go-sidecar-sources.outputs.asset_discovery_sha }}
+          token: ${{ steps.go-sidecars-source-token.outputs.token }}
+          path: .xsec-sidecar-sources/asset-discovery-mcp
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Check out the exact browser source revision
+        uses: actions/checkout@v4
+        with:
+          repository: xsec-labs/xsec-plugin-browser
+          github-server-url: https://github.com
+          ref: ${{ needs.resolve-go-sidecar-sources.outputs.browser_sha }}
+          token: ${{ steps.go-sidecars-source-token.outputs.token }}
+          path: .xsec-sidecar-sources/browser-mcp
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Check out the exact system-terminal source revision
+        uses: actions/checkout@v4
+        with:
+          repository: xsec-labs/xsec-plugin-system-terminal
+          github-server-url: https://github.com
+          ref: ${{ needs.resolve-go-sidecar-sources.outputs.system_terminal_sha }}
+          token: ${{ steps.go-sidecars-source-token.outputs.token }}
+          path: .xsec-sidecar-sources/system-terminal-mcp
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Check out the exact code-audit source revision
+        uses: actions/checkout@v4
+        with:
+          repository: xsec-labs/xsec-plugin-code-audit
+          github-server-url: https://github.com
+          ref: ${{ needs.resolve-go-sidecar-sources.outputs.code_audit_sha }}
+          token: ${{ steps.go-sidecars-source-token.outputs.token }}
+          path: .xsec-sidecar-sources/code-audit-mcp
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify the checked-out Go sidecar plugin revisions
         env:
-          GH_TOKEN: ${{ steps.desktop-source-token.outputs.token }}
-          EXPECTED_SOURCE_SHA: ${{ inputs.native_sidecars_source_sha }}
+          ATTACK_PATH_SHA: ${{ needs.resolve-go-sidecar-sources.outputs.attack_path_sha }}
+          ASSET_DISCOVERY_SHA: ${{ needs.resolve-go-sidecar-sources.outputs.asset_discovery_sha }}
+          BROWSER_SHA: ${{ needs.resolve-go-sidecar-sources.outputs.browser_sha }}
+          SYSTEM_TERMINAL_SHA: ${{ needs.resolve-go-sidecar-sources.outputs.system_terminal_sha }}
+          CODE_AUDIT_SHA: ${{ needs.resolve-go-sidecar-sources.outputs.code_audit_sha }}
         shell: bash
         run: |
           set -euo pipefail
-          [ "$(git -C .xsec-desktop-source rev-parse HEAD)" = "$EXPECTED_SOURCE_SHA" ]
-          desktop_main="$(gh api repos/xsec-labs/xSecDesktop/commits/main --jq .sha)"
-          [ "$desktop_main" = "$EXPECTED_SOURCE_SHA" ] || {
-            echo "native_sidecars_source_sha must be the current xSecDesktop main revision." >&2
-            exit 1
-          }
+          [ "$(git -C .xsec-sidecar-sources/attack-path-mcp rev-parse HEAD)" = "$ATTACK_PATH_SHA" ]
+          [ "$(git -C .xsec-sidecar-sources/asset-discovery-mcp rev-parse HEAD)" = "$ASSET_DISCOVERY_SHA" ]
+          [ "$(git -C .xsec-sidecar-sources/browser-mcp rev-parse HEAD)" = "$BROWSER_SHA" ]
+          [ "$(git -C .xsec-sidecar-sources/system-terminal-mcp rev-parse HEAD)" = "$SYSTEM_TERMINAL_SHA" ]
+          [ "$(git -C .xsec-sidecar-sources/code-audit-mcp rev-parse HEAD)" = "$CODE_AUDIT_SHA" ]
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-go@v5
         with:
-          go-version-file: .xsec-desktop-source/go/go.mod
-          cache-dependency-path: .xsec-desktop-source/go/go.sum
+          go-version-file: .xsec-sidecar-sources/attack-path-mcp/sidecar/go.mod
+          cache-dependency-path: .xsec-sidecar-sources/*/sidecar/go.sum
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -501,34 +584,24 @@ jobs:
           output_dir="$RUNNER_TEMP/xsec-native-sidecars"
           mkdir -p "$output_dir"
           for sidecar_cmd in attack-path-mcp asset-discovery-mcp browser-mcp system-terminal-mcp code-audit-mcp; do
-            if [ ! -d ".xsec-desktop-source/go/cmd/$sidecar_cmd" ]; then
-              echo "xSecDesktop source is missing go/cmd/$sidecar_cmd; the pinned xSecDesktop commit must contain the Go sidecar packages." >&2
+            sidecar_root=".xsec-sidecar-sources/$sidecar_cmd/sidecar"
+            if [ ! -f "$sidecar_root/go.mod" ] || [ ! -d "$sidecar_root/cmd/$sidecar_cmd" ]; then
+              echo "Plugin source is missing sidecar/cmd/$sidecar_cmd; each native plugin repository must contain its self-contained Go sidecar module." >&2
               exit 1
             fi
           done
-          (
-            cd .xsec-desktop-source/go
-            export CGO_ENABLED=0 GOOS="$go_os" GOARCH="$go_arch"
-            go build -trimpath -o "$output_dir/attack-path-mcp" ./cmd/attack-path-mcp
-            go build -trimpath -o "$output_dir/asset-discovery-mcp" ./cmd/asset-discovery-mcp
-            go build -trimpath -o "$output_dir/browser-mcp" ./cmd/browser-mcp
-            go build -trimpath -o "$output_dir/system-terminal-mcp" ./cmd/system-terminal-mcp
-            go build -trimpath -o "$output_dir/code-audit-mcp" ./cmd/code-audit-mcp
-          )
-          [ -f "$output_dir/attack-path-mcp" ] && [ ! -L "$output_dir/attack-path-mcp" ] && [ -s "$output_dir/attack-path-mcp" ]
-          [ -f "$output_dir/asset-discovery-mcp" ] && [ ! -L "$output_dir/asset-discovery-mcp" ] && [ -s "$output_dir/asset-discovery-mcp" ]
-          [ -f "$output_dir/browser-mcp" ] && [ ! -L "$output_dir/browser-mcp" ] && [ -s "$output_dir/browser-mcp" ]
-          [ -f "$output_dir/system-terminal-mcp" ] && [ ! -L "$output_dir/system-terminal-mcp" ] && [ -s "$output_dir/system-terminal-mcp" ]
-          [ -f "$output_dir/code-audit-mcp" ] && [ ! -L "$output_dir/code-audit-mcp" ] && [ -s "$output_dir/code-audit-mcp" ]
-          chmod 0755 "$output_dir/attack-path-mcp"
-          chmod 0755 "$output_dir/asset-discovery-mcp"
-          chmod 0755 "$output_dir/browser-mcp"
-          chmod 0755 "$output_dir/system-terminal-mcp"
-          chmod 0755 "$output_dir/code-audit-mcp"
+          (cd .xsec-sidecar-sources/attack-path-mcp/sidecar && CGO_ENABLED=0 GOOS="$go_os" GOARCH="$go_arch" go build -trimpath -o "$output_dir/attack-path-mcp" ./cmd/attack-path-mcp)
+          (cd .xsec-sidecar-sources/asset-discovery-mcp/sidecar && CGO_ENABLED=0 GOOS="$go_os" GOARCH="$go_arch" go build -trimpath -o "$output_dir/asset-discovery-mcp" ./cmd/asset-discovery-mcp)
+          (cd .xsec-sidecar-sources/browser-mcp/sidecar && CGO_ENABLED=0 GOOS="$go_os" GOARCH="$go_arch" go build -trimpath -o "$output_dir/browser-mcp" ./cmd/browser-mcp)
+          (cd .xsec-sidecar-sources/system-terminal-mcp/sidecar && CGO_ENABLED=0 GOOS="$go_os" GOARCH="$go_arch" go build -trimpath -o "$output_dir/system-terminal-mcp" ./cmd/system-terminal-mcp)
+          (cd .xsec-sidecar-sources/code-audit-mcp/sidecar && CGO_ENABLED=0 GOOS="$go_os" GOARCH="$go_arch" go build -trimpath -o "$output_dir/code-audit-mcp" ./cmd/code-audit-mcp)
+          for sidecar_cmd in attack-path-mcp asset-discovery-mcp browser-mcp system-terminal-mcp code-audit-mcp; do
+            [ -f "$output_dir/$sidecar_cmd" ] && [ ! -L "$output_dir/$sidecar_cmd" ] && [ -s "$output_dir/$sidecar_cmd" ]
+            chmod 0755 "$output_dir/$sidecar_cmd"
+          done
           corepack enable
-          # Corepack picks the pnpm version from the package.json in the current
-          # directory, so run pnpm inside the Desktop checkout (pnpm@10 there).
-          (cd .xsec-desktop-source && pnpm install --frozen-lockfile)
+          # Corepack picks the pnpm version from the browser plugin's package.json.
+          (cd .xsec-sidecar-sources/browser-mcp && pnpm install --frozen-lockfile)
           case "$RUST_TARGET" in
             aarch64-apple-darwin) runtime_platform="macos-arm64" ;;
             x86_64-apple-darwin) runtime_platform="macos-x86_64" ;;
@@ -537,14 +610,14 @@ jobs:
           esac
           runtime_deploy="$RUNNER_TEMP/xsec-browser-runtime-deps-$RUST_TARGET"
           [ ! -e "$runtime_deploy" ] || { echo "Browser runtime staging path already exists." >&2; exit 1; }
-          (cd .xsec-desktop-source && pnpm --filter xsec-desktop deploy --prod --legacy "$runtime_deploy")
+          (cd .xsec-sidecar-sources/browser-mcp && pnpm deploy --prod --legacy "$runtime_deploy")
           runtime_root="$output_dir/browser-runtime"
           mkdir -p "$runtime_root/node/$runtime_platform" "$runtime_root/bridge"
           python scripts/browser_node_runtime.py --platform "$runtime_platform" --output "$runtime_root/node/$runtime_platform/node"
           printf '%s\n' 'v22.23.2' > "$runtime_root/node-version.txt"
           python scripts/prepare_browser_runtime.py --source-node-modules "$runtime_deploy/node_modules" --destination-node-modules "$runtime_root/node_modules"
-          cp .xsec-desktop-source/go/internal/mcpsidecar/browser/bridge/*.mjs "$runtime_root/bridge/"
-          cp .xsec-desktop-source/go/internal/infra/browser/cloak_launch.mjs "$runtime_root/bridge/"
+          cp .xsec-sidecar-sources/browser-mcp/sidecar/internal/browser/bridge/*.mjs "$runtime_root/bridge/"
+          cp .xsec-sidecar-sources/browser-mcp/sidecar/internal/infrabrowser/cloak_launch.mjs "$runtime_root/bridge/"
           runtime_node="$runtime_root/node/$runtime_platform/node"
           [ "$("$runtime_node" --version)" = "v22.23.2" ]
           (cd "$runtime_root" && "$runtime_node" --input-type=module -e 'await import("playwright-core"); await import("cloakbrowser")')
@@ -568,32 +641,33 @@ jobs:
           $env:GOOS = 'windows'
           $env:GOARCH = 'amd64'
           foreach ($sidecarCmd in 'attack-path-mcp', 'asset-discovery-mcp', 'browser-mcp', 'system-terminal-mcp', 'code-audit-mcp') {
-            if (-not (Test-Path -LiteralPath (Join-Path '.xsec-desktop-source\go\cmd' $sidecarCmd) -PathType Container)) {
-              throw "xSecDesktop source is missing go\cmd\$sidecarCmd; the pinned xSecDesktop commit must contain the Go sidecar packages."
+            $sidecarRoot = Join-Path ".xsec-sidecar-sources\$sidecarCmd" 'sidecar'
+            if (-not (Test-Path -LiteralPath (Join-Path $sidecarRoot 'go.mod') -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $sidecarRoot "cmd\$sidecarCmd") -PathType Container)) {
+              throw "Plugin source is missing sidecar\cmd\$sidecarCmd; each native plugin repository must contain its self-contained Go sidecar module."
             }
           }
-          Push-Location .xsec-desktop-source\go
-          try {
-            go build -trimpath -o (Join-Path $outputDirectory 'attack-path-mcp') ./cmd/attack-path-mcp
-            if ($LASTEXITCODE -ne 0) { throw 'Attack-path MCP build failed' }
-            go build -trimpath -o (Join-Path $outputDirectory 'asset-discovery-mcp') ./cmd/asset-discovery-mcp
-            if ($LASTEXITCODE -ne 0) { throw 'Asset-discovery MCP build failed' }
-            go build -trimpath -o (Join-Path $outputDirectory 'browser-mcp') ./cmd/browser-mcp
-            if ($LASTEXITCODE -ne 0) { throw 'Browser MCP build failed' }
-            go build -trimpath -o (Join-Path $outputDirectory 'system-terminal-mcp') ./cmd/system-terminal-mcp
-            if ($LASTEXITCODE -ne 0) { throw 'System-terminal MCP build failed' }
-            go build -trimpath -o (Join-Path $outputDirectory 'code-audit-mcp') ./cmd/code-audit-mcp
-            if ($LASTEXITCODE -ne 0) { throw 'Code-audit MCP build failed' }
-          }
+          Push-Location .xsec-sidecar-sources\attack-path-mcp\sidecar
+          try { go build -trimpath -o (Join-Path $outputDirectory 'attack-path-mcp') ./cmd/attack-path-mcp; if ($LASTEXITCODE -ne 0) { throw 'Attack-path MCP build failed' } }
+          finally { Pop-Location }
+          Push-Location .xsec-sidecar-sources\asset-discovery-mcp\sidecar
+          try { go build -trimpath -o (Join-Path $outputDirectory 'asset-discovery-mcp') ./cmd/asset-discovery-mcp; if ($LASTEXITCODE -ne 0) { throw 'Asset-discovery MCP build failed' } }
+          finally { Pop-Location }
+          Push-Location .xsec-sidecar-sources\browser-mcp\sidecar
+          try { go build -trimpath -o (Join-Path $outputDirectory 'browser-mcp') ./cmd/browser-mcp; if ($LASTEXITCODE -ne 0) { throw 'Browser MCP build failed' } }
+          finally { Pop-Location }
+          Push-Location .xsec-sidecar-sources\system-terminal-mcp\sidecar
+          try { go build -trimpath -o (Join-Path $outputDirectory 'system-terminal-mcp') ./cmd/system-terminal-mcp; if ($LASTEXITCODE -ne 0) { throw 'System-terminal MCP build failed' } }
+          finally { Pop-Location }
+          Push-Location .xsec-sidecar-sources\code-audit-mcp\sidecar
+          try { go build -trimpath -o (Join-Path $outputDirectory 'code-audit-mcp') ./cmd/code-audit-mcp; if ($LASTEXITCODE -ne 0) { throw 'Code-audit MCP build failed' } }
           finally { Pop-Location }
           foreach ($name in 'attack-path-mcp', 'asset-discovery-mcp', 'browser-mcp', 'system-terminal-mcp', 'code-audit-mcp') {
             if (-not (Test-Path -LiteralPath (Join-Path $outputDirectory $name) -PathType Leaf)) { throw "$name binary is unavailable" }
           }
           corepack enable
           if ($LASTEXITCODE -ne 0) { throw 'corepack enable failed' }
-          # Corepack picks the pnpm version from the package.json in the current
-          # directory, so run pnpm inside the Desktop checkout (pnpm@10 there).
-          Push-Location .xsec-desktop-source
+          # Corepack picks the pnpm version from the browser plugin's package.json.
+          Push-Location .xsec-sidecar-sources\browser-mcp
           try {
             pnpm install --frozen-lockfile
             if ($LASTEXITCODE -ne 0) { throw 'pnpm install failed' }
@@ -601,9 +675,9 @@ jobs:
           finally { Pop-Location }
           $runtimeDeploy = Join-Path $env:RUNNER_TEMP "xsec-browser-runtime-deps-$env:RUST_TARGET"
           if (Test-Path -LiteralPath $runtimeDeploy) { throw 'Browser runtime staging path already exists' }
-          Push-Location .xsec-desktop-source
+          Push-Location .xsec-sidecar-sources\browser-mcp
           try {
-            pnpm --filter xsec-desktop deploy --prod --legacy $runtimeDeploy
+            pnpm deploy --prod --legacy $runtimeDeploy
             if ($LASTEXITCODE -ne 0) { throw 'pnpm deploy failed' }
           }
           finally { Pop-Location }
@@ -615,8 +689,8 @@ jobs:
           Set-Content -LiteralPath (Join-Path $runtimeRoot 'node-version.txt') -Value 'v22.23.2' -NoNewline -Encoding ascii
           python scripts/prepare_browser_runtime.py --source-node-modules (Join-Path $runtimeDeploy 'node_modules') --destination-node-modules (Join-Path $runtimeRoot 'node_modules')
           if ($LASTEXITCODE -ne 0) { throw 'Locked browser Node dependencies could not be materialized' }
-          Get-ChildItem -LiteralPath .xsec-desktop-source\go\internal\mcpsidecar\browser\bridge -Filter '*.mjs' -File | Copy-Item -Destination (Join-Path $runtimeRoot 'bridge')
-          Copy-Item -LiteralPath .xsec-desktop-source\go\internal\infra\browser\cloak_launch.mjs -Destination (Join-Path $runtimeRoot 'bridge')
+          Get-ChildItem -LiteralPath .xsec-sidecar-sources\browser-mcp\sidecar\internal\browser\bridge -Filter '*.mjs' -File | Copy-Item -Destination (Join-Path $runtimeRoot 'bridge')
+          Copy-Item -LiteralPath .xsec-sidecar-sources\browser-mcp\sidecar\internal\infrabrowser\cloak_launch.mjs -Destination (Join-Path $runtimeRoot 'bridge')
           $runtimeNode = Join-Path $runtimeRoot 'node\windows-x86_64\node.exe'
           if ((& $runtimeNode --version) -ne 'v22.23.2') { throw 'Packed browser Node version mismatch' }
           Push-Location $runtimeRoot
@@ -724,9 +798,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   sign-and-publish:
-    needs: [enforce-publish-ref, classify-generated-main-change, resolve-binary-analysis-source, resolve-jwt-analysis-source, build-native-sidecars]
+    needs: [enforce-publish-ref, classify-generated-main-change, resolve-go-sidecar-sources, resolve-binary-analysis-source, resolve-jwt-analysis-source, build-native-sidecars]
     if: >-
-      ${{ always() && needs.enforce-publish-ref.result == 'success' && needs.resolve-binary-analysis-source.result == 'success' && needs.resolve-jwt-analysis-source.result == 'success' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main' && needs.classify-generated-main-change.outputs.generated != 'true' && (needs.build-native-sidecars.result == 'success' || needs.build-native-sidecars.result == 'skipped') }}
+      ${{ always() && needs.enforce-publish-ref.result == 'success' && needs.resolve-go-sidecar-sources.result == 'success' && needs.resolve-binary-analysis-source.result == 'success' && needs.resolve-jwt-analysis-source.result == 'success' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main' && needs.classify-generated-main-change.outputs.generated != 'true' && (needs.build-native-sidecars.result == 'success' || needs.build-native-sidecars.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -1098,7 +1172,11 @@ jobs:
         env:
           EXTERNAL: ${{ steps.request.outputs.external }}
           TARGET_PLUGIN_ID: ${{ steps.external-request.outputs.plugin_id }}
-          NATIVE_SIDECARS_SOURCE_SHA: ${{ inputs.native_sidecars_source_sha }}
+          ATTACK_PATH_SOURCE_SHA: ${{ needs.resolve-go-sidecar-sources.outputs.attack_path_sha }}
+          ASSET_DISCOVERY_SOURCE_SHA: ${{ needs.resolve-go-sidecar-sources.outputs.asset_discovery_sha }}
+          BROWSER_SOURCE_SHA: ${{ needs.resolve-go-sidecar-sources.outputs.browser_sha }}
+          SYSTEM_TERMINAL_SOURCE_SHA: ${{ needs.resolve-go-sidecar-sources.outputs.system_terminal_sha }}
+          CODE_AUDIT_SOURCE_SHA: ${{ needs.resolve-go-sidecar-sources.outputs.code_audit_sha }}
           BINARY_ANALYSIS_SOURCE_SHA: ${{ needs.resolve-binary-analysis-source.outputs.source_sha }}
           JWT_ANALYSIS_SOURCE_SHA: ${{ needs.resolve-jwt-analysis-source.outputs.source_sha }}
         run: |
@@ -1203,14 +1281,18 @@ jobs:
                 native_inputs+=("--packed-runtime-input" "$native_plugin@$target=$runtime")
               fi
             done
-            if [ "$native_plugin" = "com.xsec.binary-analysis" ]; then
-              source_revisions+=("--native-sidecar-source-revision-for" "$native_plugin=$BINARY_ANALYSIS_SOURCE_SHA")
-            fi
-            if [ "$native_plugin" = "com.xsec.jwt-analysis" ]; then
-              source_revisions+=("--native-sidecar-source-revision-for" "$native_plugin=$JWT_ANALYSIS_SOURCE_SHA")
-            fi
+            case "$native_plugin" in
+              com.xsec.attack-path) source_revisions+=("--native-sidecar-source-revision-for" "$native_plugin=$ATTACK_PATH_SOURCE_SHA") ;;
+              com.xsec.asset-discovery) source_revisions+=("--native-sidecar-source-revision-for" "$native_plugin=$ASSET_DISCOVERY_SOURCE_SHA") ;;
+              com.xsec.workspace.browser) source_revisions+=("--native-sidecar-source-revision-for" "$native_plugin=$BROWSER_SOURCE_SHA") ;;
+              com.xsec.system-terminal) source_revisions+=("--native-sidecar-source-revision-for" "$native_plugin=$SYSTEM_TERMINAL_SOURCE_SHA") ;;
+              com.xsec.code-audit) source_revisions+=("--native-sidecar-source-revision-for" "$native_plugin=$CODE_AUDIT_SOURCE_SHA") ;;
+              com.xsec.binary-analysis) source_revisions+=("--native-sidecar-source-revision-for" "$native_plugin=$BINARY_ANALYSIS_SOURCE_SHA") ;;
+              com.xsec.jwt-analysis) source_revisions+=("--native-sidecar-source-revision-for" "$native_plugin=$JWT_ANALYSIS_SOURCE_SHA") ;;
+              *) echo "Unknown native plugin: $native_plugin" >&2; exit 1 ;;
+            esac
           done
-          build_args=(--clean --native-sidecar-source-revision "$NATIVE_SIDECARS_SOURCE_SHA")
+          build_args=(--clean)
           build_args+=("${retained_revisions[@]}")
           build_args+=("${source_revisions[@]}")
           build_args+=("${native_inputs[@]}")
