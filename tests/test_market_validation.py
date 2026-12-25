@@ -129,6 +129,50 @@ def mutate_terminal_activation(source: str, body: str, prefix: str = "") -> str:
     return replace_source_match(source, match, replacement)
 
 
+def load_v1_terminal_fixture() -> tuple[dict[str, object], str]:
+    """Return a Plugin API v1 system-terminal (manifest, source) fixture for v1 static-analysis tests."""
+
+    plugin_dir = snapshot_dir(ROOT, "com.xsec.system-terminal")
+    manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+    source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+    desktop = manifest["extensions"]["com.xsec.desktop"]
+    if desktop.get("engines", {}).get("pluginApi") != validate_market.HOST_SDK_V2_PLUGIN_API_RANGE:
+        return manifest, source
+    desktop["engines"]["pluginApi"] = "^1.9.0"
+    desktop["frontendApi"]["methods"] = {
+        "xsec.terminal.read": {"capability": "terminal.shell", "binding": "session"},
+        "xsec.terminal.write": {"capability": "terminal.shell", "binding": "session"},
+        "xsec.terminal.settings.get": {"capability": "pluginData.read", "binding": "plugin"},
+        "xsec.terminal.settings.set": {"capability": "pluginData.write", "binding": "plugin"},
+        "xsec.plugin.settings.open": {"capability": "pluginData.read", "binding": "plugin"},
+    }
+    v1_source = (
+        'export function activate(host) {\n'
+        '  host.request("xsec.terminal.read", {});\n'
+        '  host.request("xsec.terminal.write", {});\n'
+        '  host.request("xsec.terminal.settings.get", {});\n'
+        '  host.request("xsec.terminal.settings.set", {});\n'
+        '  host.request("xsec.plugin.settings.open", {});\n'
+        '  return { mount() {}, update() {}, dispose() {} };\n'
+        '}\n'
+    )
+    return manifest, v1_source
+
+
+def normalize_v1_approvals_manifest(manifest: dict[str, object]) -> dict[str, object]:
+    """Ensure an approvals manifest uses the v1 ^1.2.0 contract for legacy v1 pin tests."""
+
+    desktop = manifest["extensions"]["com.xsec.desktop"]
+    if desktop.get("engines", {}).get("pluginApi") != validate_market.HOST_SDK_V2_PLUGIN_API_RANGE:
+        return manifest
+    desktop["engines"]["pluginApi"] = validate_market.APPROVALS_FRONTEND_PLUGIN_API_RANGE
+    desktop["frontendApi"]["methods"] = {
+        method: {"capability": capability, "binding": binding}
+        for method, (capability, binding) in validate_market.APPROVALS_FRONTEND_METHOD_CONTRACT.items()
+    }
+    return manifest
+
+
 def assert_asset_settings_isolation(case: unittest.TestCase, source: str, dashboard_source: str, host_source: str) -> None:
     """Assert that asset settings failures remain isolated by surface."""
 
@@ -138,7 +182,7 @@ def assert_asset_settings_isolation(case: unittest.TestCase, source: str, dashbo
         case.assertIn("const next = await api.settings()", dashboard_source)
         case.assertIn("Promise.all([runs.loadRuns(true), setup.loadDefaults(), setup.loadSettings()])", dashboard_source)
         case.assertNotIn("setRuns([])", dashboard_source)
-        case.assertIn('host.request("xsec.asset-discovery.settings.get", {})', host_source)
+        case.assertRegex(host_source, r'host\.request\("(?:host\.config\.get|xsec\.asset-discovery\.settings\.get)", \{\}\)')
         return
     if "setRuns(await api.runs())" in source:
         case.assertIn("setRunsError(", source)
@@ -448,9 +492,7 @@ class MarketplaceValidationTests(unittest.TestCase):
         """Official frontends may declare Plugin API 1.7, the floor terminal mutations need."""
 
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         manifest["extensions"]["com.xsec.desktop"]["engines"]["pluginApi"] = "^1.7.0"
         validate_market.validate_official_frontend(manifest, source, plugin_id)
 
@@ -459,9 +501,7 @@ class MarketplaceValidationTests(unittest.TestCase):
         """Official frontends may declare Plugin API 1.9, the floor of the lease-free terminal."""
 
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         manifest["extensions"]["com.xsec.desktop"]["engines"]["pluginApi"] = "^1.9.0"
         validate_market.validate_official_frontend(manifest, source, plugin_id)
 
@@ -470,9 +510,7 @@ class MarketplaceValidationTests(unittest.TestCase):
         """Desktop's native terminal consumes RPCs the webview never requests; only the terminal may omit them."""
 
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         desktop = manifest["extensions"]["com.xsec.desktop"]
         desktop["engines"]["pluginApi"] = "^1.9.0"
         methods = desktop["frontendApi"]["methods"]
@@ -558,20 +596,26 @@ class MarketplaceValidationTests(unittest.TestCase):
                 # Approvals reads the same host context through its api wrapper.
                 self.assertRegex(source, r"\b(?:host|api)\.context\?\.kind")
                 self.assertIn("settings-page", source)
+                desktop = manifest["extensions"]["com.xsec.desktop"]
                 self.assertIn(
                     f"onSettingsPage:{contract['page']}",
-                    manifest["extensions"]["com.xsec.desktop"]["activationEvents"],
+                    desktop["activationEvents"],
                 )
-                for method, (capability, binding) in contract["methods"].items():
+                is_host_v2 = desktop.get("engines", {}).get("pluginApi") == validate_market.HOST_SDK_V2_PLUGIN_API_RANGE
+                expected_methods = validate_market.HOST_SDK_V2_SETTINGS_METHODS if is_host_v2 else contract["methods"]
+                for method, (capability, binding) in expected_methods.items():
                     self.assertIn(method, source)
-                    descriptor = manifest["extensions"]["com.xsec.desktop"]["frontendApi"]["methods"][method]
+                    descriptor = desktop["frontendApi"]["methods"][method]
                     self.assertEqual(descriptor, {"capability": capability, "binding": binding})
 
     @requires_publication
     def test_official_plugin_settings_rejects_session_bound_read(self) -> None:
         plugin_id = "com.xsec.system-terminal"
         manifest = json.loads((snapshot_dir(ROOT, plugin_id) / "plugin.json").read_text(encoding="utf-8"))
-        manifest["extensions"]["com.xsec.desktop"]["frontendApi"]["methods"]["xsec.terminal.settings.get"]["binding"] = "session"
+        desktop = manifest["extensions"]["com.xsec.desktop"]
+        is_host_v2 = desktop.get("engines", {}).get("pluginApi") == validate_market.HOST_SDK_V2_PLUGIN_API_RANGE
+        read_method = "host.config.get" if is_host_v2 else "xsec.terminal.settings.get"
+        desktop["frontendApi"]["methods"][read_method]["binding"] = "session"
         with self.assertRaisesRegex(MarketplaceValidationError, "canonical plugin settings permission"):
             validate_market.validate_official_settings_contract(manifest, plugin_id)
 
@@ -595,7 +639,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_terminal_settings_navigation_is_validated_when_declared(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        manifest = json.loads((snapshot_dir(ROOT, plugin_id) / "plugin.json").read_text(encoding="utf-8"))
+        manifest, _ = load_v1_terminal_fixture()
         methods = manifest["extensions"]["com.xsec.desktop"]["frontendApi"]["methods"]
         methods["xsec.plugin.settings.open"] = {"capability": "terminal.shell", "binding": "session"}
         with self.assertRaisesRegex(MarketplaceValidationError, "canonical plugin settings permission"):
@@ -604,7 +648,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_terminal_settings_navigation_rejects_null_descriptor(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        manifest = json.loads((snapshot_dir(ROOT, plugin_id) / "plugin.json").read_text(encoding="utf-8"))
+        manifest, _ = load_v1_terminal_fixture()
         manifest["extensions"]["com.xsec.desktop"]["frontendApi"]["methods"]["xsec.plugin.settings.open"] = None
         with self.assertRaisesRegex(MarketplaceValidationError, "canonical plugin settings permission"):
             validate_market.validate_official_settings_contract(manifest, plugin_id)
@@ -612,10 +656,8 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_undeclared_host_request(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+        manifest, source = load_v1_terminal_fixture()
         manifest["extensions"]["com.xsec.desktop"]["frontendApi"]["methods"].pop("xsec.plugin.settings.open", None)
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
         source = mutate_terminal_activation(source, 'host.request("xsec.plugin.settings.open",{});')
         with self.assertRaisesRegex(MarketplaceValidationError, "calls undeclared host RPC methods"):
             validate_market.validate_official_frontend(manifest, source, plugin_id)
@@ -639,10 +681,8 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_undeclared_template_literal_host_request(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+        manifest, source = load_v1_terminal_fixture()
         manifest["extensions"]["com.xsec.desktop"]["frontendApi"]["methods"].pop("xsec.plugin.settings.open", None)
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
         source = mutate_terminal_activation(source, 'host.request(`xsec.plugin.settings.open`,{});')
         with self.assertRaisesRegex(MarketplaceValidationError, "calls undeclared host RPC methods"):
             validate_market.validate_official_frontend(manifest, source, plugin_id)
@@ -650,10 +690,8 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_undeclared_constant_host_request(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+        manifest, source = load_v1_terminal_fixture()
         manifest["extensions"]["com.xsec.desktop"]["frontendApi"]["methods"].pop("xsec.plugin.settings.open", None)
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
         source = mutate_terminal_activation(
             source,
             'const SETTINGS_OPEN="xsec.plugin.settings.open";host.request(SETTINGS_OPEN,{});',
@@ -664,9 +702,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_ignores_host_request_examples_outside_code(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         examples = (
             '// host.request("xsec.example.comment", {});',
             'const example = \'host.request("xsec.example.string", {})\';',
@@ -709,9 +745,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_unresolved_host_request_argument(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         source = mutate_terminal_activation(source, "host.request(dynamicMethod,{});")
         with self.assertRaisesRegex(MarketplaceValidationError, "unresolved host RPC request argument"):
             validate_market.validate_official_frontend(manifest, source, plugin_id)
@@ -719,9 +753,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_partially_dynamic_rpc_map(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         dispatch = (
             'const rpcMap={safe:["xsec.terminal.read"],unsafe:[dynamicMethod]};'
             "const [method]=rpcMap[key];host.request(method,{});"
@@ -733,9 +765,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_partially_dynamic_rpc_constant(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         binding = (
             'const METHOD="xsec.terminal.settings.get"+host.context.suffix;'
             "host.request(METHOD,{});"
@@ -747,9 +777,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_optional_and_bracket_host_request(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         calls = (
             "host?.request(dynamicMethod,{});",
             'host["request"](dynamicMethod,{});',
@@ -773,9 +801,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_parenthesized_and_continued_rpc_arguments(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         for call in (
             '(host).request(dynamicMethod,{});',
             'host.request("xsec.terminal.settings.get"+host.context.suffix,{});',
@@ -788,9 +814,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_excludes_unreachable_function_rpc_evidence(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         rpc_match = terminal_fixture_rpc_match(source)
         method = rpc_match.group(0)
         source = replace_source_match(source, rpc_match, "undefined")
@@ -819,9 +843,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_regex_text_as_declared_host_request(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         rpc_match = terminal_fixture_rpc_match(source)
         replacement = 'Promise.resolve((()=>{if(true)/host.request("xsec.terminal.write")/.test("")})())'
         source = replace_source_match(source, rpc_match, replacement)
@@ -839,10 +861,8 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_undeclared_request_after_template_interpolation(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+        manifest, source = load_v1_terminal_fixture()
         manifest["extensions"]["com.xsec.desktop"]["frontendApi"]["methods"].pop("xsec.plugin.settings.open", None)
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
         payload = '`${typeof of}`/host.request("xsec.plugin.settings.open",{})/1'
         source = mutate_terminal_activation(source, f"{payload};")
         tokens = validate_market.javascript_contract_tokens(payload, "frontend")
@@ -871,9 +891,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_block_regex_as_declared_host_request(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         rpc_match = terminal_fixture_rpc_match(source)
         replacement = (
             'Promise.resolve((()=>'
@@ -886,9 +904,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_shadowed_rpc_constant(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         shadow = (
             'const METHOD="xsec.plugin.settings.open";'
             "function send(METHOD){host.request(METHOD,{})}"
@@ -914,10 +930,8 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_undeclared_request_after_identifier_name(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+        manifest, source = load_v1_terminal_fixture()
         manifest["extensions"]["com.xsec.desktop"]["frontendApi"]["methods"].pop("xsec.plugin.settings.open", None)
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
         payloads = (
             '({}).of/host.request("xsec.plugin.settings.open",{})/1',
             'typeof of/host.request("xsec.plugin.settings.open",{})/1',
@@ -932,10 +946,8 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_undeclared_request_after_catch_method(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+        manifest, source = load_v1_terminal_fixture()
         manifest["extensions"]["com.xsec.desktop"]["frontendApi"]["methods"].pop("xsec.plugin.settings.open", None)
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
         payload = 'Promise.resolve(1).catch(()=>1)/host.request("xsec.plugin.settings.open",{})/1'
         source = mutate_terminal_activation(source, f"{payload};")
         tokens = validate_market.javascript_contract_tokens(payload, "frontend")
@@ -946,9 +958,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_continued_literal_rpc_argument(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         call = (
             'host.request("xsec.terminal.settings.get"'
             '.replace("terminal.settings.get","plugin.settings.open"),{})'
@@ -960,9 +970,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_comma_host_receiver(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         mutated = mutate_terminal_activation(
             source,
             "(0,host).request(host.context.dynamicMethod,{});",
@@ -973,9 +981,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_constructor_and_object_method_shadowed_rpc_constant(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         shadows = (
             'const METHOD="xsec.plugin.settings.open";class C{constructor(METHOD){host.request(METHOD,{})}}',
             'const METHOD="xsec.plugin.settings.open";const o={send(METHOD){host.request(METHOD,{})}};',
@@ -997,9 +1003,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_labeled_break_asi_regex_as_declared_host_request(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         rpc_match = terminal_fixture_rpc_match(source)
         replacement = (
             "Promise.resolve((()=>{done:for(;;){break done\n"
@@ -1028,9 +1032,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_host_alias_and_unscoped_rpc_constant(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         with self.assertRaisesRegex(MarketplaceValidationError, "unresolved receiver"):
             mutated = mutate_terminal_activation(source, "const broker=host;broker.request(dynamicMethod,{});")
             validate_market.validate_official_frontend(manifest, mutated, plugin_id)
@@ -1044,9 +1046,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_excludes_uncalled_nested_rpc_and_requires_actual_requests(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         rpc_match = terminal_fixture_rpc_match(source)
         call = rpc_match.group(0)
         mutated = replace_source_match(source, rpc_match, "undefined")
@@ -1199,9 +1199,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_continued_identifier_rpc_argument(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         calls = (
             'const METHOD="xsec.terminal.settings.get";host.request(METHOD.replace("get","set"),{})',
             'const METHOD="xsec.terminal.settings.get";host.request(METHOD+host.context.suffix,{})',
@@ -1215,9 +1213,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_untracked_helper_host_request(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         helpers = (
             'const helper=(host)=>{host.request("xsec.evil.open",{})};',
             'const helper=function(host){host.request("xsec.evil.open",{})};',
@@ -1243,10 +1239,8 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_undeclared_request_inside_interpolation_object(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+        manifest, source = load_v1_terminal_fixture()
         manifest["extensions"]["com.xsec.desktop"]["frontendApi"]["methods"].pop("xsec.plugin.settings.open", None)
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
         rpc_match = terminal_fixture_rpc_match(source)
         payload = '`${{}/host.request("xsec.plugin.settings.open",{})/1}`'
         mutated = replace_source_match(source, rpc_match, "undefined")
@@ -1257,9 +1251,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_ternary_parenthesized_host_receiver(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         rpc_match = terminal_fixture_rpc_match(source)
         mutated = replace_source_match(source, rpc_match, "undefined")
         mutated = mutate_terminal_activation(
@@ -1272,9 +1264,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_alias_optional_and_bracket_request(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         calls = (
             'const broker=host;broker["request"](dynamicMethod,{})',
             "const broker=host;broker?.request(dynamicMethod,{})",
@@ -1288,9 +1278,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_excludes_object_property_key_as_callback(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         rpc_match = terminal_fixture_rpc_match(source)
         call = rpc_match.group(0)
         mutated = replace_source_match(source, rpc_match, "undefined")
@@ -1304,9 +1292,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_later_const_binding_for_request_argument(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         mutated = mutate_terminal_activation(
             source,
             'host.request(METHOD,{});const METHOD="xsec.plugin.settings.open";',
@@ -1317,9 +1303,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_rpc_map_union_from_unrelated_property(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         rpc_match = terminal_fixture_rpc_match(source)
         body = (
             'const RPC={safe:["xsec.terminal.settings.get"],'
@@ -1333,9 +1317,7 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_excludes_short_circuit_and_unselected_ternary_requests(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
+        manifest, source = load_v1_terminal_fixture()
         rpc_match = terminal_fixture_rpc_match(source)
         payloads = (
             'false&&host.request("xsec.plugin.settings.open",{})',
@@ -1366,10 +1348,8 @@ class MarketplaceValidationTests(unittest.TestCase):
     @requires_publication
     def test_official_frontend_rejects_undeclared_request_after_interpolation_function(self) -> None:
         plugin_id = "com.xsec.system-terminal"
-        plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+        manifest, source = load_v1_terminal_fixture()
         manifest["extensions"]["com.xsec.desktop"]["frontendApi"]["methods"].pop("xsec.plugin.settings.open", None)
-        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
         rpc_match = terminal_fixture_rpc_match(source)
         payload = '`${function(){}/host.request("xsec.plugin.settings.open",{})/1}`'
         mutated = replace_source_match(source, rpc_match, "undefined")
@@ -1439,9 +1419,13 @@ class MarketplaceValidationTests(unittest.TestCase):
 
     @requires_publication
     def test_terminal_profile_controls_are_limited_to_the_settings_page_branch(self) -> None:
-        source = (
-            snapshot_dir(ROOT, "com.xsec.system-terminal") / "com.xsec.desktop" / "frontend" / "index.js"
-        ).read_text(encoding="utf-8")
+        plugin_dir = snapshot_dir(ROOT, "com.xsec.system-terminal")
+        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+        is_host_v2 = (
+            manifest["extensions"]["com.xsec.desktop"].get("engines", {}).get("pluginApi")
+            == validate_market.HOST_SDK_V2_PLUGIN_API_RANGE
+        )
+        source = (plugin_dir / "com.xsec.desktop" / "frontend" / "index.js").read_text(encoding="utf-8")
         settings_source, main_source = source.split("export function activate(host)", 1)
 
         # Profile selection is a persistent default, so it may only appear in
@@ -1449,7 +1433,7 @@ class MarketplaceValidationTests(unittest.TestCase):
         # reintroduce the old selector/restart/clear toolbar.
         self.assertIn("function terminalSettings(host)", settings_source)
         self.assertRegex(settings_source, r'profile\s*=\s*e\("select"\)')
-        self.assertIn("xsec.terminal.settings.set", settings_source)
+        self.assertIn("host.config.set" if is_host_v2 else "xsec.terminal.settings.set", settings_source)
         self.assertRegex(settings_source, r"(?:settingsReady|state\.ready)\s*=\s*false")
         self.assertRegex(settings_source, r"(?:controls|state\.controls)\.save\.disabled\s*=\s*true")
         self.assertRegex(settings_source, r"(?:settingsReady|state\.ready)\s*=\s*true")
@@ -1794,7 +1778,9 @@ class MarketplaceValidationTests(unittest.TestCase):
     def test_approvals_frontend_rejects_any_noncanonical_reviewed_structure(self) -> None:
         plugin_id = "com.xsec.workspace.approvals"
         plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+        manifest = normalize_v1_approvals_manifest(
+            json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+        )
         entrypoint = "com.xsec.desktop/frontend/index.js"
         source = (plugin_dir / entrypoint).read_text(encoding="utf-8")
 
@@ -1810,7 +1796,9 @@ class MarketplaceValidationTests(unittest.TestCase):
     def test_approvals_frontend_contract_rejects_placeholder_archive(self) -> None:
         plugin_id = "com.xsec.workspace.approvals"
         plugin_dir = snapshot_dir(ROOT, plugin_id)
-        manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+        manifest = normalize_v1_approvals_manifest(
+            json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+        )
         entrypoint = "com.xsec.desktop/frontend/index.js"
         source = (plugin_dir / entrypoint).read_text(encoding="utf-8")
 
