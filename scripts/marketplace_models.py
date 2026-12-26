@@ -51,6 +51,9 @@ WINDOWS_FORBIDDEN_CHARS = set('<>:"|?*\\')
 RUNTIME_EXCLUDED_TOP_DIRS = frozenset({
     ".git",
     ".github",
+    ".xsec-build",
+    ".xsec-factory",
+    ".xsec-factory-tools",
     ".xsec-market",
     "__pycache__",
     "crates",

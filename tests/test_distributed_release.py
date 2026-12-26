@@ -65,6 +65,8 @@ def _create_frontend_source(root: Path, *, version: str) -> Path:
     (src / "tests/unit.test.mjs").write_text("console.log('dev test');\n", encoding="utf-8")
     (src / "frontend-src").mkdir(parents=True, exist_ok=True)
     (src / "frontend-src/index.ts").write_text("export const dev = true;\n", encoding="utf-8")
+    (src / ".xsec-factory-tools/scripts").mkdir(parents=True, exist_ok=True)
+    (src / ".xsec-factory-tools/scripts/package_plugin.py").write_text("# ci helper\n", encoding="utf-8")
     (src / "package.json").write_text('{"name":"dev"}\n', encoding="utf-8")
     return src
 
