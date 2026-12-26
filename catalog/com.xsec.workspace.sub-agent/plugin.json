@@ -1,14 +1,14 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "com.xsec.workspace.sub-agent", "version": "2.1.1", "description": "XSEC sub-agent workspace tools", "author": { "name": "XSEC" }, "license": "MIT",
+  "name": "com.xsec.workspace.sub-agent", "version": "2.2.0", "description": "XSEC sub-agent workspace tools", "author": { "name": "XSEC" }, "license": "MIT",
   "extensions": { "com.xsec.desktop": {
-    "schemaVersion": 3, "displayName": "子 Agent", "publisher": "XSEC", "icon": "bot",
-    "engines": { "xsec": ">=0.1.0", "pluginApi": "^1.3.0" }, "entrypoints": { "frontend": "./com.xsec.desktop/frontend/index.js", "native": "builtin:com.xsec.workspace.sub-agent" },
-    "activationEvents": ["onWorkspaceTool:sub-agent", "onWorkspaceTool:subagent-detail"], "permissions": { "workspace.session.read": {}, "workspace.tool.open": {} },
+    "schemaVersion": 3, "displayName": "子 Agent", "displayNameI18n": { "en": "Sub-Agents", "zh-CN": "子 Agent" }, "publisher": "XSEC", "icon": "bot",
+    "engines": { "xsec": ">=0.1.0", "pluginApi": "^2.0.0" }, "entrypoints": { "frontend": "./com.xsec.desktop/frontend/index.js" },
+    "activationEvents": ["onWorkspaceTool:sub-agent", "onWorkspaceTool:subagent-detail"], "permissions": { "workspace.session.read": {}, "workspace.subagent.read": {}, "workspace.tool.open": {} },
     "frontendApi": { "version": 2, "module": "single-esm", "methods": {
-      "xsec.subagents.list": { "capability": "workspace.session.read", "binding": "context" },
-      "xsec.subagents.get": { "capability": "workspace.session.read", "binding": "context" },
-      "xsec.workspace.tool.open": { "capability": "workspace.tool.open", "binding": "context" }
+      "host.subagents.list": { "capability": "workspace.subagent.read", "binding": "context" },
+      "host.subagents.get": { "capability": "workspace.subagent.read", "binding": "context" },
+      "host.workspace.tool.open": { "capability": "workspace.tool.open", "binding": "session" }
     } },
     "contributes": { "workspaceTools": {
       "sub-agent": { "title": "子 Agent", "icon": "bot", "scope": "session", "launchable": false, "policy": "singleton", "surface": "standard", "retain": "active", "preferredSideWidth": 460, "preferredBottomHeight": 360, "surfaces": ["interactive-dock", "batch-observe"] },

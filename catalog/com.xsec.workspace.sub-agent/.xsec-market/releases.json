@@ -49,11 +49,27 @@
           "sha256": "3ca905038607aec3a323e755cdc01674b045e0722fb270b5837f7f2df9bcd2d7"
         }
       ]
+    },
+    {
+      "releaseId": "sha256-762a1c63c00a2f259362f9c95a0bc9f36574f383479abafcf8825b60d6cd30ee",
+      "version": "2.2.0",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^2.0.0"
+      },
+      "artifacts": [
+        {
+          "os": "any",
+          "arch": "any",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.sub-agent-v2.2.0/com.xsec.workspace.sub-agent-2.2.0-sha256-09412838ff03c471.xsec-plugin",
+          "sha256": "09412838ff03c471d1a1b49ab4061d5db92b2606e6219ab1d0bc5e0c03469968"
+        }
+      ]
     }
   ],
   "channels": {
     "beta": {
-      "releaseId": "sha256-35accffeacd97f9bef23e2a5e4e8d59541298ea8dde7f141a5341a80328006c5"
+      "releaseId": "sha256-762a1c63c00a2f259362f9c95a0bc9f36574f383479abafcf8825b60d6cd30ee"
     },
     "stable": null
   }
