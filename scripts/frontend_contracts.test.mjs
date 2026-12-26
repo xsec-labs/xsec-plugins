@@ -89,7 +89,7 @@ test("retained manifests express the attack-path to subagent plugin relationship
   assert.ok(["^1.3.0", "^2.0.0"].includes(subagentExtension.engines.pluginApi));
   assert.ok(attackExtension.permissions["workspace.tool.open"]);
   assert.equal(attackExtension.frontendApi.methods[attackOpenMethod].capability, "workspace.tool.open");
-  assert.equal(attackExtension.frontendApi.methods[attackOpenMethod].binding, "context");
+  assert.equal(attackExtension.frontendApi.methods[attackOpenMethod].binding, attackIsV2 ? "session" : "context");
   assert.ok(subagentExtension.permissions["workspace.tool.open"]);
   assert.equal(subagentExtension.frontendApi.methods[subagentOpenMethod].capability, "workspace.tool.open");
   assert.equal(subagentExtension.contributes.workspaceTools["sub-agent"].launchable, false);
