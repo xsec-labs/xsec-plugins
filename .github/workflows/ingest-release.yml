@@ -1,0 +1,186 @@
+name: Ingest verified plugin release into marketplace index
+
+run-name: >-
+  Ingest ${{ inputs.plugin_id }} ${{ inputs.version }} (${{ inputs.release_tag }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      plugin_id:
+        description: Active official plugin ID in official-registry.json
+        required: true
+        type: string
+      version:
+        description: SemVer version matching release_tag v<version>
+        required: true
+        type: string
+      source_sha:
+        description: Exact 40-char lowercase Git commit SHA on the plugin repo main branch
+        required: true
+        type: string
+      release_tag:
+        description: Plugin repository GitHub Release tag (v<version>)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  attestations: read
+
+concurrency:
+  group: xsec-marketplace-index-main
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - name: Require Finalizer App credentials
+        env:
+          APP_ID: ${{ secrets.XSEC_MARKETPLACE_FINALIZER_APP_ID }}
+          APP_KEY: ${{ secrets.XSEC_MARKETPLACE_FINALIZER_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$APP_ID" =~ ^[1-9][0-9]*$ ]] || { echo "XSEC_MARKETPLACE_FINALIZER_APP_ID is required." >&2; exit 1; }
+          [ -n "$APP_KEY" ] || { echo "XSEC_MARKETPLACE_FINALIZER_APP_PRIVATE_KEY is required." >&2; exit 1; }
+
+      - name: Mint scoped center-repo write token
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.XSEC_MARKETPLACE_FINALIZER_APP_ID }}
+          private-key: ${{ secrets.XSEC_MARKETPLACE_FINALIZER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: Check out lightweight marketplace index main
+        uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+          fetch-depth: 1
+          token: ${{ steps.app-token.outputs.token }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Validate inputs, registry allowlist, and source repo tag/main ancestry
+        id: verify-source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLUGIN_ID: ${{ inputs.plugin_id }}
+          VERSION: ${{ inputs.version }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$PLUGIN_ID" =~ ^[a-z0-9]([a-z0-9.-]{0,62}[a-z0-9])?$ ]] || { echo "Invalid plugin_id." >&2; exit 1; }
+          [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid source_sha." >&2; exit 1; }
+          [ "$RELEASE_TAG" = "v$VERSION" ] || { echo "release_tag must equal v$VERSION." >&2; exit 1; }
+          source_repo="$(jq -er --arg id "$PLUGIN_ID" '
+            .plugins[] | select(.pluginId == $id and .status == "active") | .source.repository
+          ' .xsec-factory/official-registry.json)"
+          [[ "$source_repo" =~ ^xsec-labs/[A-Za-z0-9._-]+$ ]] || { echo "Invalid source repository: $source_repo" >&2; exit 1; }
+          tag_sha="$(gh api "repos/${source_repo}/commits/${RELEASE_TAG}" --jq '.sha')"
+          [ "$tag_sha" = "$SOURCE_SHA" ] || { echo "Tag $RELEASE_TAG points to $tag_sha, expected $SOURCE_SHA." >&2; exit 1; }
+          compare_status="$(gh api "repos/${source_repo}/compare/${SOURCE_SHA}...main" --jq '.status')"
+          case "$compare_status" in
+            identical|ahead) ;;
+            *) echo "Commit $SOURCE_SHA is not on ${source_repo} main (status=$compare_status)." >&2; exit 1 ;;
+          esac
+          echo "source_repo=$source_repo" >> "$GITHUB_OUTPUT"
+
+      - name: Download release bundle and verify OIDC build provenance attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REPO: ${{ steps.verify-source.outputs.source_repo }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          bundle_dir="$RUNNER_TEMP/ingest-bundle"
+          rm -rf "$bundle_dir"
+          mkdir -p "$bundle_dir"
+          gh release download "$RELEASE_TAG" --repo "$SOURCE_REPO" --dir "$bundle_dir" \
+            --pattern "release-manifest.json" --pattern "*.xsec-plugin"
+          [ -f "$bundle_dir/release-manifest.json" ] || { echo "Missing release-manifest.json." >&2; exit 1; }
+          shopt -s nullglob
+          files=("$bundle_dir/release-manifest.json" "$bundle_dir"/*.xsec-plugin)
+          [ "${#files[@]}" -ge 2 ] || { echo "Release bundle must include manifest and at least one .xsec-plugin." >&2; exit 1; }
+          for file in "${files[@]}"; do
+            echo "Verifying OIDC attestation for $(basename "$file")..."
+            attest_json="$(gh attestation verify "$file" \
+              --repo "$SOURCE_REPO" \
+              --signer-repo "xsec-labs/xsec-plugins" \
+              --source-digest "$SOURCE_SHA" \
+              --source-ref "refs/heads/main" \
+              --format json)"
+            printf '%s' "$attest_json" | jq -e '
+              length >= 1 and all(.[];
+                ((.verificationResult.signature.certificate.subjectAlternativeName // "")
+                  | test("^https://github\\.com/xsec-labs/xsec-plugins/\\.github/workflows/reusable-release-(frontend|go-sidecar|browser-sidecar|native-matrix)\\.yml@refs/heads/main$"))
+                or
+                ((.verificationResult.signature.certificate.jobWorkflowRef // "")
+                  | test("^xsec-labs/xsec-plugins/\\.github/workflows/reusable-release-(frontend|go-sidecar|browser-sidecar|native-matrix)\\.yml@refs/heads/main$"))
+              )
+            ' >/dev/null || {
+              echo "Attestation signer workflow is not an approved xsec-plugins main reusable workflow for $file." >&2
+              exit 1
+            }
+          done
+
+      - name: Validate package safety, hashes, and update catalog JSON index
+        id: ingest
+        env:
+          PLUGIN_ID: ${{ inputs.plugin_id }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          result="$(python scripts/ingest_release.py \
+            --root . \
+            --plugin-id "$PLUGIN_ID" \
+            --manifest "$RUNNER_TEMP/ingest-bundle/release-manifest.json" \
+            --artifacts-dir "$RUNNER_TEMP/ingest-bundle" \
+            --expected-source-sha "$SOURCE_SHA")"
+          python scripts/validate_catalog.py --root .
+          echo "center_tag=$(printf '%s' "$result" | jq -er '.tag')" >> "$GITHUB_OUTPUT"
+          echo "release_id=$(printf '%s' "$result" | jq -er '.releaseId')" >> "$GITHUB_OUTPUT"
+
+      - name: Mirror verified .xsec-plugin archives to center GitHub Release
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PLUGIN_ID: ${{ inputs.plugin_id }}
+          VERSION: ${{ inputs.version }}
+          SOURCE_REPO: ${{ steps.verify-source.outputs.source_repo }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          CENTER_TAG: ${{ steps.ingest.outputs.center_tag }}
+          RELEASE_ID: ${{ steps.ingest.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          if gh release view "$CENTER_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Center release $CENTER_TAG already exists; refusing to overwrite immutable assets." >&2
+            exit 1
+          fi
+          gh release create "$CENTER_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$PLUGIN_ID v$VERSION" \
+            --notes "Verified official marketplace mirror of ${SOURCE_REPO}@${SOURCE_SHA} (${RELEASE_ID})." \
+            "$RUNNER_TEMP"/ingest-bundle/*.xsec-plugin
+
+      - name: Commit and push updated catalog index to main
+        env:
+          PLUGIN_ID: ${{ inputs.plugin_id }}
+          VERSION: ${{ inputs.version }}
+          SOURCE_REPO: ${{ steps.verify-source.outputs.source_repo }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          git config user.name "xsec-marketplace-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "catalog/$PLUGIN_ID" .agents/plugins/marketplace.json
+          git commit -m "chore(catalog): publish ${PLUGIN_ID} ${VERSION} (${SOURCE_REPO}@${SOURCE_SHA:0:12})"
+          git push origin HEAD:main

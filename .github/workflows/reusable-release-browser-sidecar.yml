@@ -1,0 +1,250 @@
+name: Reusable release — Browser sidecar + Node runtime plugin
+
+on:
+  workflow_call:
+    inputs:
+      plugin_id:
+        required: true
+        type: string
+      pnpm_version:
+        required: false
+        default: "10.34.5"
+        type: string
+    secrets:
+      XSEC_PLUGINS_DISPATCH_TOKEN:
+        required: true
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  check-version:
+    runs-on: ubuntu-24.04
+    outputs:
+      should_publish: ${{ steps.gate.outputs.should_publish }}
+      version: ${{ steps.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xsec-labs/xsec-plugins
+          ref: main
+          path: .xsec-factory-tools
+          sparse-checkout: scripts
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check whether manifest version is unpublished
+        id: gate
+        env:
+          PLUGIN_ID: ${{ inputs.plugin_id }}
+        run: |
+          set -euo pipefail
+          version="$(jq -er '.version' plugin.json)"
+          decision="$(python .xsec-factory-tools/scripts/reconcile_releases.py check-version \
+            --plugin-id "$PLUGIN_ID" --version "$version")"
+          action="$(printf '%s' "$decision" | jq -er '.action')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "should_publish=$([ "$action" = "publish" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  build-platform:
+    needs: check-version
+    if: ${{ needs.check-version.outputs.should_publish == 'true' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            rust_target: aarch64-apple-darwin
+            go_os: darwin
+            go_arch: arm64
+            runtime_platform: macos-arm64
+            node_bin: node
+          - runner: ubuntu-24.04
+            rust_target: x86_64-unknown-linux-gnu
+            go_os: linux
+            go_arch: amd64
+            runtime_platform: linux-x86_64
+            node_bin: node
+          - runner: windows-2022
+            rust_target: x86_64-pc-windows-msvc
+            go_os: windows
+            go_arch: amd64
+            runtime_platform: windows-x86_64
+            node_bin: node.exe
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xsec-labs/xsec-plugins
+          ref: main
+          path: .xsec-factory-tools
+          sparse-checkout: scripts
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sidecar/go.mod
+          cache-dependency-path: sidecar/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ inputs.pnpm_version }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.2
+          cache: pnpm
+      - name: Cache pinned Node distribution tarball
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/xsec-browser-node
+          key: xsec-browser-node-v22.23.2-${{ matrix.runtime_platform }}
+
+      - name: Build browser-mcp binary and packed Node runtime
+        shell: bash
+        env:
+          GO_OS: ${{ matrix.go_os }}
+          GO_ARCH: ${{ matrix.go_arch }}
+          RUST_TARGET: ${{ matrix.rust_target }}
+          RUNTIME_PLATFORM: ${{ matrix.runtime_platform }}
+          NODE_BIN: ${{ matrix.node_bin }}
+        run: |
+          set -euo pipefail
+          out_dir="$RUNNER_TEMP/target-out"
+          rm -rf "$out_dir"
+          mkdir -p "$out_dir"
+          (
+            cd sidecar
+            CGO_ENABLED=0 GOOS="$GO_OS" GOARCH="$GO_ARCH" go build -trimpath -o "$out_dir/browser-mcp" ./cmd/browser-mcp
+          )
+          chmod 0755 "$out_dir/browser-mcp"
+          pnpm install --frozen-lockfile
+          deploy_dir="$RUNNER_TEMP/browser-runtime-deploy"
+          rm -rf "$deploy_dir"
+          pnpm deploy --prod --legacy "$deploy_dir"
+          runtime_root="$out_dir/browser-runtime"
+          mkdir -p "$runtime_root/node/$RUNTIME_PLATFORM" "$runtime_root/bridge"
+          python .xsec-factory-tools/scripts/browser_node_runtime.py \
+            --platform "$RUNTIME_PLATFORM" \
+            --output "$runtime_root/node/$RUNTIME_PLATFORM/$NODE_BIN"
+          printf '%s\n' 'v22.23.2' > "$runtime_root/node-version.txt"
+          python .xsec-factory-tools/scripts/prepare_browser_runtime.py \
+            --source-node-modules "$deploy_dir/node_modules" \
+            --destination-node-modules "$runtime_root/node_modules"
+          cp sidecar/internal/browser/bridge/*.mjs "$runtime_root/bridge/"
+          cp sidecar/internal/infrabrowser/cloak_launch.mjs "$runtime_root/bridge/"
+          runtime_node="$runtime_root/node/$RUNTIME_PLATFORM/$NODE_BIN"
+          [ "$("$runtime_node" --version | tr -d '\r')" = "v22.23.2" ]
+          (cd "$runtime_root" && "$runtime_node" --input-type=module -e 'await import("playwright-core"); await import("cloakbrowser")')
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-target-${{ matrix.rust_target }}
+          path: ${{ runner.temp }}/target-out
+          if-no-files-found: error
+          retention-days: 1
+
+  package-and-release:
+    needs: [check-version, build-platform]
+    if: ${{ needs.check-version.outputs.should_publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xsec-labs/xsec-plugins
+          ref: main
+          path: .xsec-factory-tools
+          sparse-checkout: scripts
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: browser-target-*
+          path: ${{ runner.temp }}/downloaded
+
+      - name: Package deterministic 3-platform browser archives
+        env:
+          PLUGIN_ID: ${{ inputs.plugin_id }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+          SOURCE_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          dl="$RUNNER_TEMP/downloaded"
+          bundle_dir="$RUNNER_TEMP/release-bundle"
+          rm -rf "$bundle_dir"
+          python .xsec-factory-tools/scripts/package_plugin.py \
+            --source-dir . \
+            --output-dir "$bundle_dir" \
+            --plugin-id "$PLUGIN_ID" \
+            --source-repo "$SOURCE_REPO" \
+            --source-sha "$SOURCE_SHA" \
+            --tag "v$VERSION" \
+            --sidecar "aarch64-apple-darwin=$dl/browser-target-aarch64-apple-darwin/browser-mcp" \
+            --sidecar "x86_64-unknown-linux-gnu=$dl/browser-target-x86_64-unknown-linux-gnu/browser-mcp" \
+            --sidecar "x86_64-pc-windows-msvc=$dl/browser-target-x86_64-pc-windows-msvc/browser-mcp" \
+            --runtime "aarch64-apple-darwin=$dl/browser-target-aarch64-apple-darwin/browser-runtime" \
+            --runtime "x86_64-unknown-linux-gnu=$dl/browser-target-x86_64-unknown-linux-gnu/browser-runtime" \
+            --runtime "x86_64-pc-windows-msvc=$dl/browser-target-x86_64-pc-windows-msvc/browser-runtime"
+
+      - name: Publish immutable GitHub Release in plugin repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release tag $tag already exists in $GITHUB_REPOSITORY; bump version or run center reconciliation." >&2
+            exit 1
+          fi
+          gh release create "$tag" \
+            --target "$SOURCE_SHA" \
+            --title "$tag" \
+            --notes "Immutable 3-platform Browser sidecar build for $GITHUB_REPOSITORY@$SOURCE_SHA." \
+            "$RUNNER_TEMP"/release-bundle/*
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ runner.temp }}/release-bundle/*
+
+      - name: Dispatch center marketplace ingestion
+        env:
+          GH_TOKEN: ${{ secrets.XSEC_PLUGINS_DISPATCH_TOKEN }}
+          PLUGIN_ID: ${{ inputs.plugin_id }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [ -n "$GH_TOKEN" ] || { echo "XSEC_PLUGINS_DISPATCH_TOKEN is not configured." >&2; exit 1; }
+          gh workflow run ingest-release.yml \
+            --repo xsec-labs/xsec-plugins \
+            --ref main \
+            -f plugin_id="$PLUGIN_ID" \
+            -f version="$VERSION" \
+            -f source_sha="$SOURCE_SHA" \
+            -f release_tag="v$VERSION"

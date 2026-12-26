@@ -1,1 +1,0 @@
-"""XSEC JWT analysis Sidecar."""

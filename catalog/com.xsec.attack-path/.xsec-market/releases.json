@@ -1,0 +1,280 @@
+{
+  "schemaVersion": 2,
+  "pluginId": "com.xsec.attack-path",
+  "releases": [
+    {
+      "releaseId": "sha256-b0a90b301435c2b30301f7e3d8991475c523fd59f7f68c9d681164e610b596c1",
+      "version": "2.0.7",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^1.3.0"
+      },
+      "artifacts": [
+        {
+          "os": "macos",
+          "arch": "aarch64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.attack-path-v2.0.7/com.xsec.attack-path-2.0.7-sha256-4eb13f92a0d1963c-macos-aarch64.xsec-plugin",
+          "sha256": "4eb13f92a0d1963c34d3b88d21acdf23243e99de1542d7a3f26ff6e041c23750"
+        },
+        {
+          "os": "macos",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.attack-path-v2.0.7/com.xsec.attack-path-2.0.7-sha256-cab85adac9ceea15-macos-x86_64.xsec-plugin",
+          "sha256": "cab85adac9ceea15e6f95c5326fe7a49b7d76ee2eb1298ba37e40b8840def719"
+        },
+        {
+          "os": "linux",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.attack-path-v2.0.7/com.xsec.attack-path-2.0.7-sha256-6c45ad802cf9ecb4-linux-x86_64.xsec-plugin",
+          "sha256": "6c45ad802cf9ecb45a0b4fe57dfb3f4815fdf0de2b32fb1411e0f32a651585ea"
+        },
+        {
+          "os": "windows",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.attack-path-v2.0.7/com.xsec.attack-path-2.0.7-sha256-0ab0dbeae3046f1f-windows-x86_64.xsec-plugin",
+          "sha256": "0ab0dbeae3046f1f805c17f0876c5c06c9ac0b41143cd7d3a20277f88d23de0a"
+        }
+      ],
+      "nativeSidecarProvenance": {
+        "source": {
+          "repository": "xsec-labs/xSecDesktop",
+          "revision": "fcc52b19812c703840ab82efaefdcf05c4fc0736"
+        },
+        "targets": [
+          {
+            "rustTarget": "aarch64-apple-darwin",
+            "os": "macos",
+            "arch": "aarch64",
+            "sha256": "3019ddd80188dce5e300261cdf2cb325ecd733f61588cb2e12fffd2c5614e2ae"
+          },
+          {
+            "rustTarget": "x86_64-apple-darwin",
+            "os": "macos",
+            "arch": "x86_64",
+            "sha256": "94296da324631cdb23da877ddd0be004ad99ee45213c6efdf30f14d344100145"
+          },
+          {
+            "rustTarget": "x86_64-unknown-linux-gnu",
+            "os": "linux",
+            "arch": "x86_64",
+            "sha256": "991ba0cd963646ed2a7541aa19270584386ce5db5027cfd658c45e4a0c2f82a8"
+          },
+          {
+            "rustTarget": "x86_64-pc-windows-msvc",
+            "os": "windows",
+            "arch": "x86_64",
+            "sha256": "57ff2213d071cc2c8a290e8304c5ca49097aede98c747af96bd25c4e88d7a4a7"
+          }
+        ],
+        "targetMatrixVersion": 2
+      }
+    },
+    {
+      "releaseId": "sha256-c3f19aa060a855c7328f82d21e39c7af3fc0b1d065d27f37b843fd9332ec730e",
+      "version": "2.1.0",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^1.3.0"
+      },
+      "artifacts": [
+        {
+          "os": "macos",
+          "arch": "aarch64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.attack-path-v2.1.0/com.xsec.attack-path-2.1.0-sha256-f1df8767ff4de59d-macos-aarch64.xsec-plugin",
+          "sha256": "f1df8767ff4de59d3def626c0e89f30c62408db567f1c94653cf5bbfab6a383b"
+        },
+        {
+          "os": "macos",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.attack-path-v2.1.0/com.xsec.attack-path-2.1.0-sha256-b265d4e975dec3f7-macos-x86_64.xsec-plugin",
+          "sha256": "b265d4e975dec3f79fa536ac69e51749f6367d6ee8d89ee54e6d84721024501a"
+        },
+        {
+          "os": "linux",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.attack-path-v2.1.0/com.xsec.attack-path-2.1.0-sha256-244acf2747814034-linux-x86_64.xsec-plugin",
+          "sha256": "244acf2747814034018e423bcbb48aff11a4c55a01258e152a5c10bce38cf395"
+        },
+        {
+          "os": "windows",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.attack-path-v2.1.0/com.xsec.attack-path-2.1.0-sha256-d693161092c74297-windows-x86_64.xsec-plugin",
+          "sha256": "d693161092c74297fb4eec20348f3b8066db122eb37c872912109f0773b66e9f"
+        }
+      ],
+      "nativeSidecarProvenance": {
+        "source": {
+          "repository": "xsec-labs/xSecDesktop",
+          "revision": "ea74ad94b32f98b946851626ee2496b5f98c5786"
+        },
+        "targets": [
+          {
+            "rustTarget": "aarch64-apple-darwin",
+            "os": "macos",
+            "arch": "aarch64",
+            "sha256": "6c881a5d3fdbc5c7dd86abb5efd1eddbe3bef1a9819a85c58760c36e476209d5"
+          },
+          {
+            "rustTarget": "x86_64-apple-darwin",
+            "os": "macos",
+            "arch": "x86_64",
+            "sha256": "d40223bf2e9493433234b213c82e2a11bf544156f047a09e7bf53232db3057f6"
+          },
+          {
+            "rustTarget": "x86_64-unknown-linux-gnu",
+            "os": "linux",
+            "arch": "x86_64",
+            "sha256": "289c300fd8520fa41847950ee94e52477ac0a27508e0d73924c82a9f8fc00956"
+          },
+          {
+            "rustTarget": "x86_64-pc-windows-msvc",
+            "os": "windows",
+            "arch": "x86_64",
+            "sha256": "04cbeac2d8ef258895a30c4064304c9104e7c544150b531d88a272db09b7820e"
+          }
+        ],
+        "targetMatrixVersion": 2
+      }
+    },
+    {
+      "releaseId": "sha256-81a3284746c3cfc81d5b440741ae8a8a958467b00b06099cb0838cd4eb427e34",
+      "version": "2.2.4",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^1.3.0"
+      },
+      "artifacts": [
+        {
+          "os": "macos",
+          "arch": "aarch64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.attack-path-v2.2.4/com.xsec.attack-path-2.2.4-sha256-2f12ce096e9a9cd1-macos-aarch64.xsec-plugin",
+          "sha256": "2f12ce096e9a9cd1ab7b0436486bc25900181ac883a660aa38bdd251c2e5c400"
+        },
+        {
+          "os": "macos",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.attack-path-v2.2.4/com.xsec.attack-path-2.2.4-sha256-b54055ea9becccad-macos-x86_64.xsec-plugin",
+          "sha256": "b54055ea9becccad1e254b8273016276d42b70d1c0c42ebfe1d363dbac8c10b3"
+        },
+        {
+          "os": "linux",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.attack-path-v2.2.4/com.xsec.attack-path-2.2.4-sha256-8e94eabd766ae59b-linux-x86_64.xsec-plugin",
+          "sha256": "8e94eabd766ae59b11c9e86313cea805c6c3987e77eac014afce1ecf1e6c553b"
+        },
+        {
+          "os": "windows",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.attack-path-v2.2.4/com.xsec.attack-path-2.2.4-sha256-fdde2c7ee5d16400-windows-x86_64.xsec-plugin",
+          "sha256": "fdde2c7ee5d1640009ced99d05fcea3e5b94e40005e7d629d268a9f975e4d5aa"
+        }
+      ],
+      "nativeSidecarProvenance": {
+        "source": {
+          "repository": "xsec-labs/xSecDesktop",
+          "revision": "b4ec0474df677d71e1a360f0dd2f5a89d695ef68"
+        },
+        "targets": [
+          {
+            "rustTarget": "aarch64-apple-darwin",
+            "os": "macos",
+            "arch": "aarch64",
+            "sha256": "cb6fc1fa84ff571f77cbee6add3f121d5d9b6b50642ad8b5d8a71cfe7f24beb0"
+          },
+          {
+            "rustTarget": "x86_64-apple-darwin",
+            "os": "macos",
+            "arch": "x86_64",
+            "sha256": "dd4ea32f81cfb00b6b3f2de47de2028c19bef2dc73c4cbfe993c6a699de0e02e"
+          },
+          {
+            "rustTarget": "x86_64-unknown-linux-gnu",
+            "os": "linux",
+            "arch": "x86_64",
+            "sha256": "d98479d34f1e0bf97c117d8e475871afb1b4023f1764826ed45db2be2bee1c88"
+          },
+          {
+            "rustTarget": "x86_64-pc-windows-msvc",
+            "os": "windows",
+            "arch": "x86_64",
+            "sha256": "c94958cb7d001bae59d17b3b8e152f387ef41bac4c21707aa10514a28cfcc23b"
+          }
+        ],
+        "targetMatrixVersion": 2
+      }
+    },
+    {
+      "releaseId": "sha256-7b9c84b0f20897fbe36f6e3c86c2896bb81fe391515f7641e94d3e677e17b467",
+      "version": "2.3.0",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^2.0.0"
+      },
+      "artifacts": [
+        {
+          "os": "macos",
+          "arch": "aarch64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.attack-path-v2.3.0/com.xsec.attack-path-2.3.0-sha256-e7842023c177170c-macos-aarch64.xsec-plugin",
+          "sha256": "e7842023c177170c29b195b021c86a3392718c3f28c1c1d36479c7e0395cfab8"
+        },
+        {
+          "os": "macos",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.attack-path-v2.3.0/com.xsec.attack-path-2.3.0-sha256-529c6fd65d9f263b-macos-x86_64.xsec-plugin",
+          "sha256": "529c6fd65d9f263bb71adc01cd7ec916645bdd13d234f73092bb7b22266958f9"
+        },
+        {
+          "os": "linux",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.attack-path-v2.3.0/com.xsec.attack-path-2.3.0-sha256-a4d60e00c3c7d2a4-linux-x86_64.xsec-plugin",
+          "sha256": "a4d60e00c3c7d2a4979039e95c42c68da5e4d98ebb5893d785c6aea36267290b"
+        },
+        {
+          "os": "windows",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.attack-path-v2.3.0/com.xsec.attack-path-2.3.0-sha256-bd364cab66970154-windows-x86_64.xsec-plugin",
+          "sha256": "bd364cab669701542c5350deacbfe52624d4bbe0e440dcfcdfcc044be7daa184"
+        }
+      ],
+      "nativeSidecarProvenance": {
+        "source": {
+          "repository": "xsec-labs/xsec-plugin-attack-path",
+          "revision": "42cbc22ed7c739de11a482371344a32d718ef804"
+        },
+        "targetMatrixVersion": 2,
+        "targets": [
+          {
+            "rustTarget": "aarch64-apple-darwin",
+            "os": "macos",
+            "arch": "aarch64",
+            "sha256": "3729e9ed9e1304dc6eb65acdf286a386d2933309dc15011e9674cfb8ae23f34a"
+          },
+          {
+            "rustTarget": "x86_64-apple-darwin",
+            "os": "macos",
+            "arch": "x86_64",
+            "sha256": "e799c119d65c83cac0b1fa82a6f86728a4dbcb90968949e9202c2e2b0718a9de"
+          },
+          {
+            "rustTarget": "x86_64-unknown-linux-gnu",
+            "os": "linux",
+            "arch": "x86_64",
+            "sha256": "9c85607225fbd22e5442e96301762f2c2fb9d906d4ca9336cb1c82940a4aa73b"
+          },
+          {
+            "rustTarget": "x86_64-pc-windows-msvc",
+            "os": "windows",
+            "arch": "x86_64",
+            "sha256": "02f8b1b585341b716d4e6edb6af8368a3f9d7ddc5e7cb0f0042a2cd5ddf4265d"
+          }
+        ]
+      }
+    }
+  ],
+  "channels": {
+    "beta": {
+      "releaseId": "sha256-7b9c84b0f20897fbe36f6e3c86c2896bb81fe391515f7641e94d3e677e17b467"
+    },
+    "stable": null
+  }
+}

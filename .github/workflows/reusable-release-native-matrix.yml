@@ -1,0 +1,311 @@
+name: Reusable release — Native matrix sidecar plugin (Rust / Python)
+
+on:
+  workflow_call:
+    inputs:
+      plugin_id:
+        required: true
+        type: string
+      kind:
+        required: true
+        type: string
+    secrets:
+      XSEC_PLUGINS_DISPATCH_TOKEN:
+        required: true
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  check-version:
+    runs-on: ubuntu-24.04
+    outputs:
+      should_publish: ${{ steps.gate.outputs.should_publish }}
+      version: ${{ steps.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xsec-labs/xsec-plugins
+          ref: main
+          path: .xsec-factory-tools
+          sparse-checkout: scripts
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Validate kind and check whether manifest version is unpublished
+        id: gate
+        env:
+          PLUGIN_ID: ${{ inputs.plugin_id }}
+          KIND: ${{ inputs.kind }}
+        run: |
+          set -euo pipefail
+          case "$KIND" in
+            rust-binary-analysis|python-jwt) ;;
+            *) echo "Unsupported native release kind: $KIND" >&2; exit 1 ;;
+          esac
+          version="$(jq -er '.version' plugin.json)"
+          decision="$(python .xsec-factory-tools/scripts/reconcile_releases.py check-version \
+            --plugin-id "$PLUGIN_ID" --version "$version")"
+          action="$(printf '%s' "$decision" | jq -er '.action')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "should_publish=$([ "$action" = "publish" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  build-platform:
+    needs: check-version
+    if: ${{ needs.check-version.outputs.should_publish == 'true' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            shell: bash
+            rust_target: aarch64-apple-darwin
+          - runner: ubuntu-24.04
+            shell: bash
+            rust_target: x86_64-unknown-linux-gnu
+          - runner: windows-2022
+            shell: pwsh
+            rust_target: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: false
+
+      # --- Rust binary-analysis branch ---
+      - name: Set up Rust toolchain
+        if: ${{ inputs.kind == 'rust-binary-analysis' }}
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo build artifacts
+        if: ${{ inputs.kind == 'rust-binary-analysis' }}
+        uses: Swatinem/rust-cache@v2
+
+      - name: Set up Python 3.13 for binary engine build
+        if: ${{ inputs.kind == 'rust-binary-analysis' }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Cache compiled binary-analysis C++ engine bundle
+        id: engine-cache
+        if: ${{ inputs.kind == 'rust-binary-analysis' }}
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/target-out/binary-engine
+          key: binary-engine-v1-${{ matrix.rust_target }}-${{ hashFiles('scripts/build_engine_bundle.py', 'scripts/source_pin_verification.py', 'patches/**') }}
+
+      - name: Install macOS engine build tools
+        if: ${{ inputs.kind == 'rust-binary-analysis' && steps.engine-cache.outputs.cache-hit != 'true' && matrix.runner == 'macos-15' }}
+        shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          set -euo pipefail
+          python -m pip install meson==1.12.1 ninja==1.13.2
+          scripts_dir="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))')"
+          echo "$scripts_dir" >> "$GITHUB_PATH"
+          if ! command -v pkg-config >/dev/null 2>&1; then
+            brew install pkgconf
+          fi
+
+      - name: Install Linux engine build tools
+        if: ${{ inputs.kind == 'rust-binary-analysis' && steps.engine-cache.outputs.cache-hit != 'true' && matrix.runner == 'ubuntu-24.04' }}
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes build-essential meson ninja-build pkg-config patchelf
+
+      - name: Set up MSYS2 for Windows engine build
+        if: ${{ inputs.kind == 'rust-binary-analysis' && steps.engine-cache.outputs.cache-hit != 'true' && matrix.runner == 'windows-2022' }}
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: base-devel git make mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-meson mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-python
+
+      - name: Build binary-analysis Rust MCP binary
+        if: ${{ inputs.kind == 'rust-binary-analysis' }}
+        shell: bash
+        env:
+          RUST_TARGET: ${{ matrix.rust_target }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/target-out"
+          cargo build --locked --release --package binary-analysis-mcp --target "$RUST_TARGET"
+          ext=""
+          if [ "$RUST_TARGET" = "x86_64-pc-windows-msvc" ]; then ext=".exe"; fi
+          cp "target/$RUST_TARGET/release/binary-analysis-mcp${ext}" "$RUNNER_TEMP/target-out/sidecar"
+          chmod 0755 "$RUNNER_TEMP/target-out/sidecar"
+
+      - name: Build Unix binary-analysis engine bundle
+        if: ${{ inputs.kind == 'rust-binary-analysis' && steps.engine-cache.outputs.cache-hit != 'true' && matrix.shell == 'bash' }}
+        shell: bash
+        env:
+          RUST_TARGET: ${{ matrix.rust_target }}
+        run: |
+          set -euo pipefail
+          python scripts/build_engine_bundle.py \
+            --target "$RUST_TARGET" \
+            --work-root "$RUNNER_TEMP/engine-work-$RUST_TARGET" \
+            --output "$RUNNER_TEMP/target-out/binary-engine" \
+            --jobs 4
+
+      - name: Build Windows binary-analysis engine bundle
+        if: ${{ inputs.kind == 'rust-binary-analysis' && steps.engine-cache.outputs.cache-hit != 'true' && matrix.shell == 'pwsh' }}
+        shell: msys2 {0}
+        env:
+          RUST_TARGET: ${{ matrix.rust_target }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          temp_root="$(cygpath -u "$RUNNER_TEMP")"
+          python scripts/build_engine_bundle.py \
+            --target "$RUST_TARGET" \
+            --work-root "$temp_root/engine-work-$RUST_TARGET" \
+            --output "$temp_root/target-out/binary-engine" \
+            --jobs 4
+
+      # --- Python JWT PyInstaller branch ---
+      - name: Set up Python 3.12 for JWT sidecar
+        if: ${{ inputs.kind == 'python-jwt' }}
+        id: jwt-python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-build.lock
+
+      - name: Build and verify JWT PyInstaller sidecar
+        if: ${{ inputs.kind == 'python-jwt' }}
+        shell: bash
+        env:
+          JWT_PYTHON: ${{ steps.jwt-python.outputs.python-path }}
+          RUST_TARGET: ${{ matrix.rust_target }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/target-out" dist
+          "$JWT_PYTHON" -m pip install --disable-pip-version-check --require-hashes -r requirements-build.lock
+          "$JWT_PYTHON" scripts/verify_package.py
+          "$JWT_PYTHON" tests/self_check.py
+          ext=""
+          if [ "$RUST_TARGET" = "x86_64-pc-windows-msvc" ]; then ext=".exe"; fi
+          "$JWT_PYTHON" scripts/build_sidecar.py --output "dist/jwt-analysis-mcp${ext}"
+          "$JWT_PYTHON" scripts/verify_sidecar.py "dist/jwt-analysis-mcp${ext}"
+          cp "dist/jwt-analysis-mcp${ext}" "$RUNNER_TEMP/target-out/sidecar"
+          chmod 0755 "$RUNNER_TEMP/target-out/sidecar"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-target-${{ matrix.rust_target }}
+          path: ${{ runner.temp }}/target-out
+          if-no-files-found: error
+          retention-days: 1
+
+  package-and-release:
+    needs: [check-version, build-platform]
+    if: ${{ needs.check-version.outputs.should_publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xsec-labs/xsec-plugins
+          ref: main
+          path: .xsec-factory-tools
+          sparse-checkout: scripts
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-target-*
+          path: ${{ runner.temp }}/downloaded
+
+      - name: Package deterministic 3-platform native archives
+        env:
+          PLUGIN_ID: ${{ inputs.plugin_id }}
+          KIND: ${{ inputs.kind }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+          SOURCE_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          dl="$RUNNER_TEMP/downloaded"
+          bundle_dir="$RUNNER_TEMP/release-bundle"
+          rm -rf "$bundle_dir"
+          extra_args=()
+          if [ "$KIND" = "rust-binary-analysis" ]; then
+            extra_args+=(
+              --runtime "aarch64-apple-darwin=$dl/native-target-aarch64-apple-darwin/binary-engine"
+              --runtime "x86_64-unknown-linux-gnu=$dl/native-target-x86_64-unknown-linux-gnu/binary-engine"
+              --runtime "x86_64-pc-windows-msvc=$dl/native-target-x86_64-pc-windows-msvc/binary-engine"
+            )
+          fi
+          python .xsec-factory-tools/scripts/package_plugin.py \
+            --source-dir . \
+            --output-dir "$bundle_dir" \
+            --plugin-id "$PLUGIN_ID" \
+            --source-repo "$SOURCE_REPO" \
+            --source-sha "$SOURCE_SHA" \
+            --tag "v$VERSION" \
+            --sidecar "aarch64-apple-darwin=$dl/native-target-aarch64-apple-darwin/sidecar" \
+            --sidecar "x86_64-unknown-linux-gnu=$dl/native-target-x86_64-unknown-linux-gnu/sidecar" \
+            --sidecar "x86_64-pc-windows-msvc=$dl/native-target-x86_64-pc-windows-msvc/sidecar" \
+            "${extra_args[@]}"
+
+      - name: Publish immutable GitHub Release in plugin repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release tag $tag already exists in $GITHUB_REPOSITORY; bump version or run center reconciliation." >&2
+            exit 1
+          fi
+          gh release create "$tag" \
+            --target "$SOURCE_SHA" \
+            --title "$tag" \
+            --notes "Immutable 3-platform native build for $GITHUB_REPOSITORY@$SOURCE_SHA." \
+            "$RUNNER_TEMP"/release-bundle/*
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ runner.temp }}/release-bundle/*
+
+      - name: Dispatch center marketplace ingestion
+        env:
+          GH_TOKEN: ${{ secrets.XSEC_PLUGINS_DISPATCH_TOKEN }}
+          PLUGIN_ID: ${{ inputs.plugin_id }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [ -n "$GH_TOKEN" ] || { echo "XSEC_PLUGINS_DISPATCH_TOKEN is not configured." >&2; exit 1; }
+          gh workflow run ingest-release.yml \
+            --repo xsec-labs/xsec-plugins \
+            --ref main \
+            -f plugin_id="$PLUGIN_ID" \
+            -f version="$VERSION" \
+            -f source_sha="$SOURCE_SHA" \
+            -f release_tag="v$VERSION"

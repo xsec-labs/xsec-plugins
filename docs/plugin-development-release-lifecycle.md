@@ -1,71 +1,43 @@
 # 插件开发与发布生命周期
 
-本文是 Factory 发布操作的统一入口，核对基线为 2026-09-21 的已合并 `main`。
-Desktop 开发入口见[完整开发指南](https://github.com/xsec-labs/xSecDesktop/blob/main/docs/plugins/plugin-development-and-release-guide.md)。
+本文定义官方插件市场的分布式构建与中心索引发布流程。
 
-## 开发与兼容
+## 支持范围与兼容要求
 
-插件源码在独立仓库维护。Desktop 开发工作区检查目录后创建私有快照；开发者确认权限后
-接入，保存源码并完成自身构建后显式重新载入。带 MCP 的本地包先按
-[本地开发准备](local-plugin-development.md)生成当前系统的入口文件。
+插件必须兼容 **Windows、macOS、Linux 三个平台**，其中 macOS 仅覆盖 Apple Silicon（arm64），原生矩阵统一为三平台三目标（`targetMatrixVersion = 3`）：
 
-插件必须兼容 Windows、macOS、Linux。macOS 同时支持 arm64 与 x86_64，因此完整矩阵是
-三平台、四个 OS/架构目标。日常开发、更新和发布默认不运行跨平台 Desktop Host Smoke，
-也不等待其完成；源码 CI、包结构校验和受影响功能检查仍需执行。原生依赖、Host API、
-安装器、路径或 WebView 行为变更按风险选择专项验证，并明确记录实际覆盖目标。
+| 操作系统 | CPU 架构 | Rust Target |
+| --- | --- | --- |
+| macOS | aarch64 | `aarch64-apple-darwin` |
+| Linux | x86_64 | `x86_64-unknown-linux-gnu` |
+| Windows | x86_64 | `x86_64-pc-windows-msvc` |
 
-## 注册与包根目录
+纯前端插件发布跨平台 `any/any` 包。日常开发、更新和发布**默认不运行跨平台 Desktop Host Smoke**，也不将其作为市场入库门禁；需要时通过 `xSecDesktop` 的手动入口 `marketplace-plugin-smoke.yml` 按需验收。详见 Desktop 侧 `docs/plugins/plugin-platform-support.md`。
 
-通过审查 PR 在 `.xsec-factory/official-registry.json` 登记插件 ID、源码仓库、包路径、
-固定来源 refs、安装策略与状态。只有 `active` 条目进入发布。注册不是权限授权；官方与
-外部插件安装时均需确认权限，原生执行另按 Host 的确认边界处理。
+## 架构分工：插件仓并行构建 + 中心仓轻量索引
 
-独立插件通常以仓库根目录为包根，`source.path` 为 `.`，其中包含 `plugin.json`、
-`.codex-plugin/plugin.json` 和适用的 `com.xsec.desktop/`。不要在独立源码仓库重复嵌套
-`plugins/<id>/`。历史 provenance 的内层路径保持原字节，作为审计前缀；新记录按当前
-Registry 路径生成。完整约束见[注册与源码合约](first-party-plugin-factory.md)。
+1. **各插件仓库独立构建（无全局锁）**：
+   - 每个官方插件仓库在其 `.github/workflows/release.yml` 中调用 `xsec-labs/xsec-plugins` 维护的标准 Reusable Workflow：
+     - 纯前端插件（6 个）：`reusable-release-frontend.yml`（单机 Linux，~1 分钟）
+     - Go 纯静态 Sidecar 插件（4 个）：`reusable-release-go-sidecar.yml`（单机 Linux `CGO_ENABLED=0` 交叉编译三平台，~1.5 分钟）
+     - Browser 插件（1 个）：`reusable-release-browser-sidecar.yml`（三平台矩阵 + Node/pnpm 缓存）
+     - Rust+C++ / Python PyInstaller 插件（2 个）：`reusable-release-native-matrix.yml`（三平台矩阵 + Cargo/引擎/pip 缓存）
+   - 推送到 `main` 时先执行版本门控（`reconcile_releases.py check-version`）：版本号未变化时 10 秒内跳过；版本号须严格高于已发布 SemVer。
+   - 打包器 `package_plugin.py` 仅打入运行时必需文件（剔除 `tests/`、`frontend-src/`、`sidecar/` 源码、`.github/` 等开发期文件），生成确定性 `.xsec-plugin` ZIP 与 `release-manifest.json`，发布至本仓不可变 GitHub Release `v<version>`，并通过 `actions/attest-build-provenance@v2` 签发 GitHub OIDC 构建证明。
+   - 最后派发中心仓 `ingest-release.yml`。
 
-## 发布步骤
+2. **中心仓 `xsec-plugins` 纯索引与不可变 Release 镜像（~30 秒）**：
+   - 校验 `.xsec-factory/official-registry.json` 白名单（`status == "active"`）、tag 与 `main` 祖先关系。
+   - 下载子仓 Release 资产并对 `release-manifest.json` 及每个 `.xsec-plugin` 执行 `gh attestation verify`（强制要求 `--repo`、`--source-digest`、`--source-ref refs/heads/main`、`--signer-repo xsec-labs/xsec-plugins` 且 signer workflow 匹配 4 套标准模板之一）。
+   - 运行 `scripts/ingest_release.py` 校验 ZIP 安全、SHA-256、manifest/MCP 契约与 `canonicalReleaseID`，将 `.xsec-plugin` 镜像至 `xsec-labs/xsec-plugins` 不可变 GitHub Release（tag `<pluginId>-v<version>`），并仅提交更新后的 `catalog/<pluginId>/plugin.json`、`catalog/<pluginId>/.xsec-market/releases.json` 与 `.agents/plugins/marketplace.json` 至 `main`。
+   - `xsec-plugins` Git 仓库不再存放任何 `.xsec-plugin` 二进制、完整源码快照或 Git submodules。
 
-日常更新流程：插件推送 → Factory 自动拉取最新源码 → 构建并发布 → Desktop 获取更新。
-
-1. 首次发布前完成 Registry 注册并接入 source webhook。
-2. 修改插件、提高版本并完成受影响检查，推送到注册的源码分支。
-3. Factory 收到源码推送事件后自动拉取最新源码，构建插件并更新 Marketplace。
-4. 回读发布结果；Desktop 刷新后选择最高兼容版本，安装时确认权限。
-
-尚未接入 webhook 的插件可使用以下手动入口。
-
-当前 `publish.yml` 手动输入如下，以目标 revision 的 workflow 定义为准：
-
-| 输入 | 用途 |
-| --- | --- |
-| `maintenance` | `release` 或 `align_desktop_defaults` |
-| `plugin_id` | 已注册外部插件 ID；空值选择内置发布器 |
-| `source_sha` | 已注册源码仓库的精确 40 位小写提交 SHA；官方 Go 原生 sidecar 直接从此提交的 `sidecar/cmd/<name>-mcp` 构建 |
-| `reconcile_delivery_key`、`reconcile_dispatch_nonce` | 自动 reconcile 回执绑定；普通手工发布留空 |
-
-当前手动入口不接受 `channel` 或 `release_id`。部分内部 schema 仍有历史渠道字段，
-不能把它们当成额外的 Stable 晋级步骤。主分支 push 的默认集合维护也不等于发布新插件版本。
+3. **兜底对账**：
+   - `reconcile-releases.yml` 每日定时（及支持手动触发）检查已注册插件仓的最新 GitHub Release，对漏派发但已合法签名的版本自动补发 `ingest-release.yml`。
 
 ## 不可变性、修复与下架
 
-同一 SemVer 不能对应不同 package bytes。`releaseId` 绑定 version、engine 条件与各目标
-artifact 摘要；它不等于某个 archive 的 SHA-256。内容变化须提高版本。
-native sidecar 在同一 source revision 下重建时，只对已发布版本做校验并保留其 artifact（见
-[运行时合约](agent-plugins-runtime-contract.md)）；新版本在同一 revision 下不能带新的 sidecar 字节，
-新的 sidecar 字节须随新的 source revision 发布。
-
-修复已发布问题时发布更高版本；用户侧 rollback 使用已保留的兼容 artifact。
-下架将 Registry 条目标为 `disabled` 并从发现索引移除，保留已发布快照、release history、
-artifact 和 provenance。历史版本不能被覆盖或伪造为新发布。
-
-Marketplace KMS/JWS 发布链已于 2026-09-20 退役。当前发布不请求市场签名、补签或
-Smoke callback 晋级；Desktop 安装包/updater 与 Managed Skill 的签名规则另行执行。
-
-## 交付证据
-
-记录源码 repository/SHA、Factory revision、SemVer、releaseId、artifact SHA-256、
-已执行检查和具体结果。[按需 Desktop Smoke](desktop-remote-marketplace-smoke-contract.md)
-单独记录 workflow run 与 OS/架构；源码检查成功不能表述为真实 Host 或界面验收成功。
-构建、合并、发布、安装验证各自按实际证据报告。
+- 同一 SemVer 不可对应不同 package bytes；内容变化必须提高版本。
+- `releaseId` 绑定 `version`、`engines`、`artifacts`（`os`/`arch`/`sha256`，不含 `url`）及可选的 `nativeSidecarProvenance`。
+- 修复已发布问题须发布更高版本；客户端回滚使用已保留的不可变历史 Release 资产。
+- 下架将 `.xsec-factory/official-registry.json` 中对应条目标为 `disabled` 并从 `.agents/plugins/marketplace.json` 移除，历史 Release 与 `catalog/` 索引记录保持不可变留存。

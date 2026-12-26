@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 2,
+  "pluginId": "com.xsec.workspace.approvals",
+  "releases": [
+    {
+      "releaseId": "sha256-86453a0f5c4efbb9f6e3df4b521e4a22672590c39bcb72591ca8792370cfbad8",
+      "version": "2.0.1",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^1.2.0"
+      },
+      "artifacts": [
+        {
+          "os": "any",
+          "arch": "any",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.approvals-v2.0.1/com.xsec.workspace.approvals-2.0.1-sha256-e0aaeab0b8187db0-any-any.xsec-plugin",
+          "sha256": "e0aaeab0b8187db0eda12a53c23fb61a9950c9d4661989becbf7ca558aed7184"
+        }
+      ]
+    },
+    {
+      "releaseId": "sha256-e84673565f82584567c07088ce8e8fd947305887745493d0127bde79d5dcd2b2",
+      "version": "2.1.0",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^1.2.0"
+      },
+      "artifacts": [
+        {
+          "os": "any",
+          "arch": "any",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.approvals-v2.1.0/com.xsec.workspace.approvals-2.1.0-sha256-95db3657672827c8-any-any.xsec-plugin",
+          "sha256": "95db3657672827c83664c86c99fe4f7f6b468c71f6c48d694781d56036042c1b"
+        }
+      ]
+    },
+    {
+      "releaseId": "sha256-5509c652748d13e89bfcb4f5c6ba4c181dcc58c2bf51bf0eda34c9e7c94034a5",
+      "version": "2.1.1",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^1.2.0"
+      },
+      "artifacts": [
+        {
+          "os": "any",
+          "arch": "any",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.approvals-v2.1.1/com.xsec.workspace.approvals-2.1.1-sha256-edf6e4016f35e70c-any-any.xsec-plugin",
+          "sha256": "edf6e4016f35e70cb6837dd0965bc3cafb3b747e5d4c104add4a23e0945adbf3"
+        }
+      ]
+    }
+  ],
+  "channels": {
+    "beta": {
+      "releaseId": "sha256-5509c652748d13e89bfcb4f5c6ba4c181dcc58c2bf51bf0eda34c9e7c94034a5"
+    },
+    "stable": null
+  }
+}

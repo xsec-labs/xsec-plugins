@@ -78,7 +78,8 @@ BROWSER_BRIDGE_FILES = (
 )
 SOURCE_REVISION_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 NATIVE_SIDECAR_PERMISSIONS = frozenset({"mcp.servers.register", "native.execute"})
-NATIVE_SIDECAR_TARGET_MATRIX_VERSION = 2
+NATIVE_SIDECAR_TARGET_MATRIX_VERSION = 3
+DUAL_MAC_TARGET_MATRIX_VERSION = 2
 LEGACY_NATIVE_SIDECAR_RUST_TARGETS = frozenset({
     "aarch64-apple-darwin",
     "x86_64-apple-darwin",
@@ -91,6 +92,26 @@ class NativeTarget:
     rust_target: str
     os_name: str
     arch: str
+
+
+LEGACY_NATIVE_TARGETS: tuple[NativeTarget, ...] = (
+    NativeTarget("aarch64-apple-darwin", "macos", "aarch64"),
+    NativeTarget("x86_64-apple-darwin", "macos", "x86_64"),
+    NativeTarget("x86_64-pc-windows-msvc", "windows", "x86_64"),
+)
+
+DUAL_MAC_NATIVE_TARGETS: tuple[NativeTarget, ...] = (
+    NativeTarget("aarch64-apple-darwin", "macos", "aarch64"),
+    NativeTarget("x86_64-apple-darwin", "macos", "x86_64"),
+    NativeTarget("x86_64-unknown-linux-gnu", "linux", "x86_64"),
+    NativeTarget("x86_64-pc-windows-msvc", "windows", "x86_64"),
+)
+
+CURRENT_NATIVE_TARGETS: tuple[NativeTarget, ...] = (
+    NativeTarget("aarch64-apple-darwin", "macos", "aarch64"),
+    NativeTarget("x86_64-unknown-linux-gnu", "linux", "x86_64"),
+    NativeTarget("x86_64-pc-windows-msvc", "windows", "x86_64"),
+)
 
 
 @dataclass(frozen=True)
@@ -129,12 +150,7 @@ ATTACK_PATH_RECIPE = NativeSidecarRecipe(
     source_repository="xsec-labs/xsec-plugin-attack-path",
     archive_path=PurePosixPath("bin/attack-path-mcp"),
     servers=(NativeStdioServer("attack-path"),),
-    targets=(
-        NativeTarget("aarch64-apple-darwin", "macos", "aarch64"),
-        NativeTarget("x86_64-apple-darwin", "macos", "x86_64"),
-        NativeTarget("x86_64-unknown-linux-gnu", "linux", "x86_64"),
-        NativeTarget("x86_64-pc-windows-msvc", "windows", "x86_64"),
-    ),
+    targets=CURRENT_NATIVE_TARGETS,
     go_sidecar_package=PurePosixPath("sidecar/cmd/attack-path-mcp"),
     legacy_source_repositories=("xsec-labs/xSecDesktop",),
 )
@@ -158,12 +174,7 @@ ASSET_DISCOVERY_RECIPE = NativeSidecarRecipe(
             env=(("XSEC_ASSET_FOFA_API_BASE_URL", "https://fofoapi.com"),),
         ),
     ),
-    targets=(
-        NativeTarget("aarch64-apple-darwin", "macos", "aarch64"),
-        NativeTarget("x86_64-apple-darwin", "macos", "x86_64"),
-        NativeTarget("x86_64-unknown-linux-gnu", "linux", "x86_64"),
-        NativeTarget("x86_64-pc-windows-msvc", "windows", "x86_64"),
-    ),
+    targets=CURRENT_NATIVE_TARGETS,
     go_sidecar_package=PurePosixPath("sidecar/cmd/asset-discovery-mcp"),
     legacy_source_repositories=("xsec-labs/xSecDesktop",),
 )
@@ -174,12 +185,7 @@ BINARY_ANALYSIS_RECIPE = NativeSidecarRecipe(
     source_repository="xsec-labs/xsec-plugin-binary-analysis",
     archive_path=PurePosixPath("bin/binary-analysis-mcp"),
     servers=(NativeStdioServer("binary-analysis"),),
-    targets=(
-        NativeTarget("aarch64-apple-darwin", "macos", "aarch64"),
-        NativeTarget("x86_64-apple-darwin", "macos", "x86_64"),
-        NativeTarget("x86_64-unknown-linux-gnu", "linux", "x86_64"),
-        NativeTarget("x86_64-pc-windows-msvc", "windows", "x86_64"),
-    ),
+    targets=CURRENT_NATIVE_TARGETS,
     max_package_file_bytes=MAX_BINARY_ENGINE_BYTES,
     max_package_total_bytes=MAX_BINARY_ENGINE_BYTES,
     requires_packed_runtime=True,
@@ -193,12 +199,7 @@ JWT_ANALYSIS_RECIPE = NativeSidecarRecipe(
     source_repository="xsec-labs/xsec-plugin-jwt-analysis",
     archive_path=PurePosixPath("bin/jwt-analysis-mcp"),
     servers=(NativeStdioServer("jwt-analysis"),),
-    targets=(
-        NativeTarget("aarch64-apple-darwin", "macos", "aarch64"),
-        NativeTarget("x86_64-apple-darwin", "macos", "x86_64"),
-        NativeTarget("x86_64-unknown-linux-gnu", "linux", "x86_64"),
-        NativeTarget("x86_64-pc-windows-msvc", "windows", "x86_64"),
-    ),
+    targets=CURRENT_NATIVE_TARGETS,
 )
 
 BROWSER_RECIPE = NativeSidecarRecipe(
@@ -207,12 +208,7 @@ BROWSER_RECIPE = NativeSidecarRecipe(
     source_repository="xsec-labs/xsec-plugin-browser",
     archive_path=PurePosixPath("bin/browser-mcp"),
     servers=(NativeStdioServer("browser", cwd="${PLUGIN_ROOT}"),),
-    targets=(
-        NativeTarget("aarch64-apple-darwin", "macos", "aarch64"),
-        NativeTarget("x86_64-apple-darwin", "macos", "x86_64"),
-        NativeTarget("x86_64-unknown-linux-gnu", "linux", "x86_64"),
-        NativeTarget("x86_64-pc-windows-msvc", "windows", "x86_64"),
-    ),
+    targets=CURRENT_NATIVE_TARGETS,
     go_sidecar_package=PurePosixPath("sidecar/cmd/browser-mcp"),
     legacy_source_repositories=("xsec-labs/xSecDesktop",),
     max_binary_bytes=MAX_BROWSER_RUNTIME_FILE_BYTES,
@@ -228,12 +224,7 @@ SYSTEM_TERMINAL_RECIPE = NativeSidecarRecipe(
     source_repository="xsec-labs/xsec-plugin-system-terminal",
     archive_path=PurePosixPath("bin/system-terminal-mcp"),
     servers=(NativeStdioServer("system-terminal"),),
-    targets=(
-        NativeTarget("aarch64-apple-darwin", "macos", "aarch64"),
-        NativeTarget("x86_64-apple-darwin", "macos", "x86_64"),
-        NativeTarget("x86_64-unknown-linux-gnu", "linux", "x86_64"),
-        NativeTarget("x86_64-pc-windows-msvc", "windows", "x86_64"),
-    ),
+    targets=CURRENT_NATIVE_TARGETS,
     go_sidecar_package=PurePosixPath("sidecar/cmd/system-terminal-mcp"),
     legacy_source_repositories=("xsec-labs/xSecDesktop",),
 )
@@ -244,12 +235,7 @@ CODE_AUDIT_RECIPE = NativeSidecarRecipe(
     source_repository="xsec-labs/xsec-plugin-code-audit",
     archive_path=PurePosixPath("bin/code-audit-mcp"),
     servers=(NativeStdioServer("code-audit"),),
-    targets=(
-        NativeTarget("aarch64-apple-darwin", "macos", "aarch64"),
-        NativeTarget("x86_64-apple-darwin", "macos", "x86_64"),
-        NativeTarget("x86_64-unknown-linux-gnu", "linux", "x86_64"),
-        NativeTarget("x86_64-pc-windows-msvc", "windows", "x86_64"),
-    ),
+    targets=CURRENT_NATIVE_TARGETS,
     go_sidecar_package=PurePosixPath("sidecar/cmd/code-audit-mcp"),
     legacy_source_repositories=("xsec-labs/xSecDesktop",),
 )
@@ -829,14 +815,13 @@ def targets_for_provenance_version(
 ) -> tuple[NativeTarget, ...]:
     """Return the exact target matrix selected by signed provenance."""
 
+    del recipe
     if target_matrix_version is None:
-        return tuple(
-            target
-            for target in recipe.targets
-            if target.rust_target in LEGACY_NATIVE_SIDECAR_RUST_TARGETS
-        )
+        return LEGACY_NATIVE_TARGETS
+    if target_matrix_version == DUAL_MAC_TARGET_MATRIX_VERSION:
+        return DUAL_MAC_NATIVE_TARGETS
     if target_matrix_version == NATIVE_SIDECAR_TARGET_MATRIX_VERSION:
-        return recipe.targets
+        return CURRENT_NATIVE_TARGETS
     raise ValueError("native sidecar provenance has an unsupported target matrix version")
 
 

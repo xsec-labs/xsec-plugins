@@ -1,0 +1,156 @@
+name: Reusable release — pure frontend plugin
+
+on:
+  workflow_call:
+    inputs:
+      plugin_id:
+        required: true
+        type: string
+      package_manager:
+        required: false
+        default: none
+        type: string
+      pnpm_version:
+        required: false
+        default: "10.34.5"
+        type: string
+      build_command:
+        required: false
+        default: ""
+        type: string
+    secrets:
+      XSEC_PLUGINS_DISPATCH_TOKEN:
+        required: true
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out plugin repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: false
+
+      - name: Check out marketplace tooling scripts
+        uses: actions/checkout@v4
+        with:
+          repository: xsec-labs/xsec-plugins
+          ref: main
+          path: .xsec-factory-tools
+          sparse-checkout: scripts
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Check whether manifest version is unpublished
+        id: gate
+        env:
+          PLUGIN_ID: ${{ inputs.plugin_id }}
+        run: |
+          set -euo pipefail
+          version="$(jq -er '.version' plugin.json)"
+          decision="$(python .xsec-factory-tools/scripts/reconcile_releases.py check-version \
+            --plugin-id "$PLUGIN_ID" --version "$version")"
+          action="$(printf '%s' "$decision" | jq -er '.action')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "should_publish=$([ "$action" = "publish" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "Release gate for $PLUGIN_ID@$version: $decision"
+
+      - name: Set up pnpm
+        if: ${{ steps.gate.outputs.should_publish == 'true' && inputs.package_manager == 'pnpm' }}
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ inputs.pnpm_version }}
+
+      - name: Set up Node.js
+        if: ${{ steps.gate.outputs.should_publish == 'true' && inputs.package_manager != 'none' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: ${{ inputs.package_manager }}
+
+      - name: Build frontend bundle
+        if: ${{ steps.gate.outputs.should_publish == 'true' && inputs.build_command != '' }}
+        env:
+          PACKAGE_MANAGER: ${{ inputs.package_manager }}
+          BUILD_COMMAND: ${{ inputs.build_command }}
+        run: |
+          set -euo pipefail
+          if [ "$PACKAGE_MANAGER" = "pnpm" ]; then
+            pnpm install --frozen-lockfile
+          elif [ "$PACKAGE_MANAGER" = "npm" ]; then
+            npm ci
+          fi
+          bash -euo pipefail -c "$BUILD_COMMAND"
+
+      - name: Package deterministic portable .xsec-plugin archive
+        if: ${{ steps.gate.outputs.should_publish == 'true' }}
+        env:
+          PLUGIN_ID: ${{ inputs.plugin_id }}
+          VERSION: ${{ steps.gate.outputs.version }}
+          SOURCE_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          bundle_dir="$RUNNER_TEMP/release-bundle"
+          rm -rf "$bundle_dir"
+          python .xsec-factory-tools/scripts/package_plugin.py \
+            --source-dir . \
+            --output-dir "$bundle_dir" \
+            --plugin-id "$PLUGIN_ID" \
+            --source-repo "$SOURCE_REPO" \
+            --source-sha "$SOURCE_SHA" \
+            --tag "v$VERSION"
+
+      - name: Publish immutable GitHub Release in plugin repository
+        if: ${{ steps.gate.outputs.should_publish == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.gate.outputs.version }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release tag $tag already exists in $GITHUB_REPOSITORY; bump version or run center reconciliation." >&2
+            exit 1
+          fi
+          gh release create "$tag" \
+            --target "$SOURCE_SHA" \
+            --title "$tag" \
+            --notes "Immutable plugin build for $GITHUB_REPOSITORY@$SOURCE_SHA." \
+            "$RUNNER_TEMP"/release-bundle/*
+
+      - name: Attest build provenance
+        if: ${{ steps.gate.outputs.should_publish == 'true' }}
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ runner.temp }}/release-bundle/*
+
+      - name: Dispatch center marketplace ingestion
+        if: ${{ steps.gate.outputs.should_publish == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.XSEC_PLUGINS_DISPATCH_TOKEN }}
+          PLUGIN_ID: ${{ inputs.plugin_id }}
+          VERSION: ${{ steps.gate.outputs.version }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [ -n "$GH_TOKEN" ] || { echo "XSEC_PLUGINS_DISPATCH_TOKEN is not configured." >&2; exit 1; }
+          gh workflow run ingest-release.yml \
+            --repo xsec-labs/xsec-plugins \
+            --ref main \
+            -f plugin_id="$PLUGIN_ID" \
+            -f version="$VERSION" \
+            -f source_sha="$SOURCE_SHA" \
+            -f release_tag="v$VERSION"

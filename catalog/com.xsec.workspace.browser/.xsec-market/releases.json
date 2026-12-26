@@ -1,0 +1,296 @@
+{
+  "schemaVersion": 2,
+  "pluginId": "com.xsec.workspace.browser",
+  "releases": [
+    {
+      "releaseId": "sha256-6d181efdf3325ea489ddc568b93ffb56666151503be9c88a08dfd6cd942d5fe9",
+      "version": "3.1.0",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^1.4.0"
+      },
+      "artifacts": [
+        {
+          "os": "macos",
+          "arch": "aarch64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.browser-v3.1.0/com.xsec.workspace.browser-3.1.0-sha256-dd3496d386151d6b-macos-aarch64.xsec-plugin",
+          "sha256": "dd3496d386151d6b88af79f0c3b8633f9cfdbdaf78dd29df8762be44866dfda7"
+        },
+        {
+          "os": "macos",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.browser-v3.1.0/com.xsec.workspace.browser-3.1.0-sha256-3db3e5553658d53f-macos-x86_64.xsec-plugin",
+          "sha256": "3db3e5553658d53ff91459fbdc816c0907f4236c9ddad5597413bc56609e0219"
+        },
+        {
+          "os": "linux",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.browser-v3.1.0/com.xsec.workspace.browser-3.1.0-sha256-d297e12d90a8e2f1-linux-x86_64.xsec-plugin",
+          "sha256": "d297e12d90a8e2f11ec3d09fe3dd1dd46cd08d5409876deca138cd395d296480"
+        },
+        {
+          "os": "windows",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.browser-v3.1.0/com.xsec.workspace.browser-3.1.0-sha256-483a5dcef4fdc53d-windows-x86_64.xsec-plugin",
+          "sha256": "483a5dcef4fdc53d093d1e0334f113e09404cbd838b0caad97bd8840bd0c4465"
+        }
+      ],
+      "nativeSidecarProvenance": {
+        "source": {
+          "repository": "xsec-labs/xSecDesktop",
+          "revision": "fcc52b19812c703840ab82efaefdcf05c4fc0736"
+        },
+        "targets": [
+          {
+            "rustTarget": "aarch64-apple-darwin",
+            "os": "macos",
+            "arch": "aarch64",
+            "sha256": "a546f02f3e0bb36f73b9c0e1cc54732319888b62869ddc241e9278f1100f5f82",
+            "runtimeManifestSha256": "77d3e112d64dbb88c82ebc84cd0aae64af610618682a672a4de635aed6d03a1b"
+          },
+          {
+            "rustTarget": "x86_64-apple-darwin",
+            "os": "macos",
+            "arch": "x86_64",
+            "sha256": "d8e172bcb937c645d10d50dd67271d327fee6d1468e78f3e7b4ee012cc10037e",
+            "runtimeManifestSha256": "dd9520b86fd7ec003e7853626fa75d84003fb28b8b267d1dad8ae94bf27a91cc"
+          },
+          {
+            "rustTarget": "x86_64-unknown-linux-gnu",
+            "os": "linux",
+            "arch": "x86_64",
+            "sha256": "7b25b6a5f5f78d74dc255c4f75d50b45646dc8a517b57467874dfaa2ec17dc0b",
+            "runtimeManifestSha256": "3afb9fccbe81dfe48e73c87ed91f4a27bbbdb0780a49b9e4bc3f38ef1ada952c"
+          },
+          {
+            "rustTarget": "x86_64-pc-windows-msvc",
+            "os": "windows",
+            "arch": "x86_64",
+            "sha256": "d6258e7685c6eae98ef4ff1463ec61089f5f0748b88e66c56075c1336e05ec5f",
+            "runtimeManifestSha256": "ffaba43d440aab019f33a74fe8003cb398fcfd09f201009d1b19199af24f633f"
+          }
+        ],
+        "targetMatrixVersion": 2
+      }
+    },
+    {
+      "releaseId": "sha256-383fe302d637875611af90dce745f98c0443979845216b942c94573ac142a0d6",
+      "version": "3.1.1",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^1.4.0"
+      },
+      "artifacts": [
+        {
+          "os": "macos",
+          "arch": "aarch64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.browser-v3.1.1/com.xsec.workspace.browser-3.1.1-sha256-c6b683f5111ff002-macos-aarch64.xsec-plugin",
+          "sha256": "c6b683f5111ff00239b44e962f69cb0299cf065b165312ffb8fb1d7d521c4243"
+        },
+        {
+          "os": "macos",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.browser-v3.1.1/com.xsec.workspace.browser-3.1.1-sha256-ec73bd3c7d97b479-macos-x86_64.xsec-plugin",
+          "sha256": "ec73bd3c7d97b479747a2fb81d42dc9e22cb28fd8df167fafb3861db058ccb3f"
+        },
+        {
+          "os": "linux",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.browser-v3.1.1/com.xsec.workspace.browser-3.1.1-sha256-d85932417784dcb2-linux-x86_64.xsec-plugin",
+          "sha256": "d85932417784dcb221c62cc311e0e0203ef052a397edb07b01581629010cfb53"
+        },
+        {
+          "os": "windows",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.browser-v3.1.1/com.xsec.workspace.browser-3.1.1-sha256-fc47f96adc6a7fcb-windows-x86_64.xsec-plugin",
+          "sha256": "fc47f96adc6a7fcb1e882519fbd22725707391ae971793e0b702589e0db9e33d"
+        }
+      ],
+      "nativeSidecarProvenance": {
+        "source": {
+          "repository": "xsec-labs/xSecDesktop",
+          "revision": "bafdbca85ee4a36d50c08fc879f560ad47d10842"
+        },
+        "targets": [
+          {
+            "rustTarget": "aarch64-apple-darwin",
+            "os": "macos",
+            "arch": "aarch64",
+            "sha256": "baaecaf5a22b70f564f455c2577fc5751660e828aacea9365cb625b5616cd917",
+            "runtimeManifestSha256": "77d3e112d64dbb88c82ebc84cd0aae64af610618682a672a4de635aed6d03a1b"
+          },
+          {
+            "rustTarget": "x86_64-apple-darwin",
+            "os": "macos",
+            "arch": "x86_64",
+            "sha256": "47c85b108fbc2053f006b3d533969082888655cb61d7f550f325e59fd7718d2e",
+            "runtimeManifestSha256": "dd9520b86fd7ec003e7853626fa75d84003fb28b8b267d1dad8ae94bf27a91cc"
+          },
+          {
+            "rustTarget": "x86_64-unknown-linux-gnu",
+            "os": "linux",
+            "arch": "x86_64",
+            "sha256": "bde79e085518746eec3d1c66544d8f557c5e85376ce015278e2b254149ee77a5",
+            "runtimeManifestSha256": "3afb9fccbe81dfe48e73c87ed91f4a27bbbdb0780a49b9e4bc3f38ef1ada952c"
+          },
+          {
+            "rustTarget": "x86_64-pc-windows-msvc",
+            "os": "windows",
+            "arch": "x86_64",
+            "sha256": "e8fddb0c5a4280c934d58940f8e667f90115cdbd175c394f2989c6be004e9a3b",
+            "runtimeManifestSha256": "ffaba43d440aab019f33a74fe8003cb398fcfd09f201009d1b19199af24f633f"
+          }
+        ],
+        "targetMatrixVersion": 2
+      }
+    },
+    {
+      "releaseId": "sha256-c4685dcc0bf03f088dd812f12593b5a658b372ce8ccd4423866267eec4124cfa",
+      "version": "3.2.0",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^1.4.0"
+      },
+      "artifacts": [
+        {
+          "os": "macos",
+          "arch": "aarch64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.browser-v3.2.0/com.xsec.workspace.browser-3.2.0-sha256-a756a6d138f80b51-macos-aarch64.xsec-plugin",
+          "sha256": "a756a6d138f80b51455cc7d48eadfe296c2ba174adf3b9d6ec6e6853bd5f99a7"
+        },
+        {
+          "os": "macos",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.browser-v3.2.0/com.xsec.workspace.browser-3.2.0-sha256-d9d4646b81486bec-macos-x86_64.xsec-plugin",
+          "sha256": "d9d4646b81486becf3845c2afcaffa492352411f87f9d01e03dcf48705267b0c"
+        },
+        {
+          "os": "linux",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.browser-v3.2.0/com.xsec.workspace.browser-3.2.0-sha256-0ca90c2d5e910ec8-linux-x86_64.xsec-plugin",
+          "sha256": "0ca90c2d5e910ec8ce01c4a4f29640b62698483791159ef1e978725e17d29514"
+        },
+        {
+          "os": "windows",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.browser-v3.2.0/com.xsec.workspace.browser-3.2.0-sha256-071417d716246a28-windows-x86_64.xsec-plugin",
+          "sha256": "071417d716246a28c64a750f3e5fea3ec68412deb22672ea4b8e81a704548887"
+        }
+      ],
+      "nativeSidecarProvenance": {
+        "source": {
+          "repository": "xsec-labs/xSecDesktop",
+          "revision": "955e6f3a11a42846bc131916d0c9d6b3eb442def"
+        },
+        "targets": [
+          {
+            "rustTarget": "aarch64-apple-darwin",
+            "os": "macos",
+            "arch": "aarch64",
+            "sha256": "23df4d2fe89ff896b663109f5e97bce58e2438a1e8a6b6319764aaeef4c288b4",
+            "runtimeManifestSha256": "c3583c771c62377001871173ae999c3b105d7fd30898981b56ddd7eb4cab85f5"
+          },
+          {
+            "rustTarget": "x86_64-apple-darwin",
+            "os": "macos",
+            "arch": "x86_64",
+            "sha256": "58667bd58feee5985d149790a6f793546324bbfdf23c4790916babdf4119210f",
+            "runtimeManifestSha256": "188372d5c4668729f7fe6bc9b74070d2260ae0fb057d9dcdabd414cd2f17c1d7"
+          },
+          {
+            "rustTarget": "x86_64-unknown-linux-gnu",
+            "os": "linux",
+            "arch": "x86_64",
+            "sha256": "fbf416f43c7b47b08ea2b2f8f9fcbb351ef3d1cf0c0739d29a4d9b337cfb0532",
+            "runtimeManifestSha256": "17960ff01cc5542c8299f2c4fd17531d5301130ff1a236b80f6898dae0b35c16"
+          },
+          {
+            "rustTarget": "x86_64-pc-windows-msvc",
+            "os": "windows",
+            "arch": "x86_64",
+            "sha256": "fef023149423920e7c59a0bfee73c74d5fb564d763b6751e282f881e860649f3",
+            "runtimeManifestSha256": "a72fb4f04650249ef0fc387bcbc2d140c1781f55e8170f739407ec2c921154c4"
+          }
+        ],
+        "targetMatrixVersion": 2
+      }
+    },
+    {
+      "releaseId": "sha256-5bf2cc7487fb4b7ebe208e16ab4570440bb9dd173ffc181ddc823b07f3eb588d",
+      "version": "3.2.1",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^1.4.0"
+      },
+      "artifacts": [
+        {
+          "os": "macos",
+          "arch": "aarch64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.browser-v3.2.1/com.xsec.workspace.browser-3.2.1-sha256-81ae5da086f1d1e7-macos-aarch64.xsec-plugin",
+          "sha256": "81ae5da086f1d1e7f61fd6d04138010a67be7ea71b5089b59c4dcb68b5ffc92d"
+        },
+        {
+          "os": "macos",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.browser-v3.2.1/com.xsec.workspace.browser-3.2.1-sha256-c72afe5fa993ebed-macos-x86_64.xsec-plugin",
+          "sha256": "c72afe5fa993ebedba296a016ff0436a131af055db6709e53cdd7336db8a469f"
+        },
+        {
+          "os": "linux",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.browser-v3.2.1/com.xsec.workspace.browser-3.2.1-sha256-43fa1acf07095f0c-linux-x86_64.xsec-plugin",
+          "sha256": "43fa1acf07095f0cd75ea00ff1ce7669860dcd56ff1e47ea59793122ff3d8197"
+        },
+        {
+          "os": "windows",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.browser-v3.2.1/com.xsec.workspace.browser-3.2.1-sha256-94b5a06f38befe6a-windows-x86_64.xsec-plugin",
+          "sha256": "94b5a06f38befe6a623f222abeb06b8d3fd4658bebe7df1db3b9a32e9fb7135b"
+        }
+      ],
+      "nativeSidecarProvenance": {
+        "source": {
+          "repository": "xsec-labs/xSecDesktop",
+          "revision": "07d1583c827f600aea4606b373c5acc7ac88d60b"
+        },
+        "targetMatrixVersion": 2,
+        "targets": [
+          {
+            "rustTarget": "aarch64-apple-darwin",
+            "os": "macos",
+            "arch": "aarch64",
+            "sha256": "84ad9d15d6486e9405a9c494b824bf69f981660ae3adc280e4600389db04ff80",
+            "runtimeManifestSha256": "b06f29be66e026ba930c4cea85e0607cae0f8f651bbd3f56539d4f34a431adbe"
+          },
+          {
+            "rustTarget": "x86_64-apple-darwin",
+            "os": "macos",
+            "arch": "x86_64",
+            "sha256": "9c421ec9467dfecb058799005b647a31d56904917cca72344a6646669cb563b4",
+            "runtimeManifestSha256": "0272e2527e24d57b39c4138663574fcec0e01e1c2eed2bc8384cfdf62463d911"
+          },
+          {
+            "rustTarget": "x86_64-unknown-linux-gnu",
+            "os": "linux",
+            "arch": "x86_64",
+            "sha256": "0f07a8bb3492a6f4200f0e24821b263cc86b094b6d28e32c164f30b0b6667be3",
+            "runtimeManifestSha256": "e3fb4bda1edc50e38b0fc43b1114f9e749b0815d08aa96765fcc51e0f3a4210e"
+          },
+          {
+            "rustTarget": "x86_64-pc-windows-msvc",
+            "os": "windows",
+            "arch": "x86_64",
+            "sha256": "faee92cdf8d44f1f2cd46563e0767d992bc83578c6adabde186863220394dfe0",
+            "runtimeManifestSha256": "7514dc2d13e3e2e16b562b7fd64f119b6bd8b5e40e8ce70eea191e84a820438b"
+          }
+        ]
+      }
+    }
+  ],
+  "channels": {
+    "beta": {
+      "releaseId": "sha256-5bf2cc7487fb4b7ebe208e16ab4570440bb9dd173ffc181ddc823b07f3eb588d"
+    },
+    "stable": null
+  }
+}

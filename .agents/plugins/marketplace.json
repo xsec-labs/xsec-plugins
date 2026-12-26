@@ -8,7 +8,7 @@
       "name": "com.xsec.asset-discovery",
       "source": {
         "source": "local",
-        "path": "./.xsec-factory/snapshots/com.xsec.asset-discovery"
+        "path": "./catalog/com.xsec.asset-discovery"
       },
       "policy": {
         "installation": "INSTALLED_BY_DEFAULT",
@@ -21,7 +21,7 @@
       "name": "com.xsec.attack-path",
       "source": {
         "source": "local",
-        "path": "./.xsec-factory/snapshots/com.xsec.attack-path"
+        "path": "./catalog/com.xsec.attack-path"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -34,7 +34,7 @@
       "name": "com.xsec.binary-analysis",
       "source": {
         "source": "local",
-        "path": "./.xsec-factory/snapshots/com.xsec.binary-analysis"
+        "path": "./catalog/com.xsec.binary-analysis"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -47,7 +47,7 @@
       "name": "com.xsec.jwt-analysis",
       "source": {
         "source": "local",
-        "path": "./.xsec-factory/snapshots/com.xsec.jwt-analysis"
+        "path": "./catalog/com.xsec.jwt-analysis"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -60,7 +60,7 @@
       "name": "com.xsec.system-terminal",
       "source": {
         "source": "local",
-        "path": "./.xsec-factory/snapshots/com.xsec.system-terminal"
+        "path": "./catalog/com.xsec.system-terminal"
       },
       "policy": {
         "installation": "INSTALLED_BY_DEFAULT",
@@ -73,7 +73,7 @@
       "name": "com.xsec.workspace.approvals",
       "source": {
         "source": "local",
-        "path": "./.xsec-factory/snapshots/com.xsec.workspace.approvals"
+        "path": "./catalog/com.xsec.workspace.approvals"
       },
       "policy": {
         "installation": "INSTALLED_BY_DEFAULT",
@@ -86,7 +86,7 @@
       "name": "com.xsec.workspace.browser",
       "source": {
         "source": "local",
-        "path": "./.xsec-factory/snapshots/com.xsec.workspace.browser"
+        "path": "./catalog/com.xsec.workspace.browser"
       },
       "policy": {
         "installation": "INSTALLED_BY_DEFAULT",
@@ -99,7 +99,7 @@
       "name": "com.xsec.workspace.conversation-tree",
       "source": {
         "source": "local",
-        "path": "./.xsec-factory/snapshots/com.xsec.workspace.conversation-tree"
+        "path": "./catalog/com.xsec.workspace.conversation-tree"
       },
       "policy": {
         "installation": "INSTALLED_BY_DEFAULT",
@@ -112,7 +112,7 @@
       "name": "com.xsec.workspace.files",
       "source": {
         "source": "local",
-        "path": "./.xsec-factory/snapshots/com.xsec.workspace.files"
+        "path": "./catalog/com.xsec.workspace.files"
       },
       "policy": {
         "installation": "INSTALLED_BY_DEFAULT",
@@ -125,7 +125,7 @@
       "name": "com.xsec.workspace.project-outcomes",
       "source": {
         "source": "local",
-        "path": "./.xsec-factory/snapshots/com.xsec.workspace.project-outcomes"
+        "path": "./catalog/com.xsec.workspace.project-outcomes"
       },
       "policy": {
         "installation": "INSTALLED_BY_DEFAULT",
@@ -138,7 +138,7 @@
       "name": "com.xsec.workspace.sub-agent",
       "source": {
         "source": "local",
-        "path": "./.xsec-factory/snapshots/com.xsec.workspace.sub-agent"
+        "path": "./catalog/com.xsec.workspace.sub-agent"
       },
       "policy": {
         "installation": "INSTALLED_BY_DEFAULT",
@@ -151,7 +151,7 @@
       "name": "com.xsec.workspace.traffic",
       "source": {
         "source": "local",
-        "path": "./.xsec-factory/snapshots/com.xsec.workspace.traffic"
+        "path": "./catalog/com.xsec.workspace.traffic"
       },
       "policy": {
         "installation": "INSTALLED_BY_DEFAULT",
@@ -164,7 +164,7 @@
       "name": "com.xsec.code-audit",
       "source": {
         "source": "local",
-        "path": "./.xsec-factory/snapshots/com.xsec.code-audit"
+        "path": "./catalog/com.xsec.code-audit"
       },
       "policy": {
         "installation": "AVAILABLE",

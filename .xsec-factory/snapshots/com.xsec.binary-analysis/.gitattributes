@@ -1,3 +1,0 @@
-# Patches are applied byte for byte to LF source trees; keep them LF on
-# Windows checkouts that use core.autocrlf=true.
-*.patch -text

@@ -1,0 +1,59 @@
+name: Reconcile unindexed plugin releases
+
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+    inputs:
+      plugin_id:
+        description: Optional plugin ID to reconcile; empty checks all active plugins.
+        required: false
+        type: string
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: xsec-marketplace-reconcile
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Plan and dispatch any unindexed official plugin releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLUGIN_ID: ${{ inputs.plugin_id }}
+        run: |
+          set -euo pipefail
+          args=(plan-reconcile --root .)
+          if [ -n "$PLUGIN_ID" ]; then
+            args+=(--plugin-id "$PLUGIN_ID")
+          fi
+          plan="$(python scripts/reconcile_releases.py "${args[@]}")"
+          printf '%s\n' "$plan"
+          while IFS=$'\t' read -r pid ver sha tag; do
+            [ -n "$pid" ] || continue
+            echo "Dispatching ingest-release.yml for $pid $ver ($tag @ ${sha:0:12})"
+            gh workflow run ingest-release.yml \
+              --repo "$GITHUB_REPOSITORY" \
+              --ref main \
+              -f plugin_id="$pid" \
+              -f version="$ver" \
+              -f source_sha="$sha" \
+              -f release_tag="$tag"
+          done < <(printf '%s' "$plan" | jq -r '.pending[] | [.pluginId, .version, .sourceSha, .releaseTag] | @tsv')
