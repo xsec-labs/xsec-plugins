@@ -1,23 +1,45 @@
-import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { AssetDiscoveryApi } from "./host";
-import type { CollectionStatusFilter, CollectorProvider, CollectorSettings, ExecutionDefaults, PluginHost } from "./types";
+import type {
+  AssetFilters,
+  CollectDraftState,
+  CollectionStatusFilter,
+  CollectorProvider,
+  CollectorSettings,
+  DashboardTab,
+  ExecutionDefaults,
+  PluginHost,
+  RouteRecycleState,
+  StateSerializerRegistrar,
+} from "./types";
 import { approvalModeLabel, collectionMetrics, fofaScopeRequiresTianyan, normalizeCollectorScope, validateCollectorScope } from "./utils";
+import {
+  EMPTY_COLLECT_DRAFT,
+  INITIAL_ASSET_FILTERS,
+  createRouteStateSnapshot,
+  extractContextProjectId,
+  isCollectDraftDirty,
+  readHostState,
+  restoreRouteState,
+  writeHostState,
+} from "./recycle-state";
 import { AssetPool } from "./asset-pool";
 import { useDashboardState } from "./dashboard-state";
 import { RunsPanel } from "./runs-panel";
 import { useThemeSettings } from "./theme";
 import { Button, Field, Input, Modal, Notice, PlusIcon, RefreshIcon, Select, Tabs, Textarea } from "./ui";
 
-type DashboardProps = { api: AssetDiscoveryApi; host: PluginHost };
-type DashboardTab = "runs" | "assets";
+type DashboardProps = { api: AssetDiscoveryApi; host: PluginHost; registerSerializer?: StateSerializerRegistrar };
 type StartInput = { prompt: string; name?: string; provider: CollectorProvider; workdir?: string };
 type CollectModalProps = {
+  draft: CollectDraftState;
   settings?: CollectorSettings;
   settingsReady: boolean;
   settingsError?: string;
   defaults?: ExecutionDefaults;
   defaultsReady: boolean;
   defaultsError?: string;
+  onDraftChange: (updater: (current: CollectDraftState) => CollectDraftState) => void;
   onClose: () => void;
   onOpenSettings: () => Promise<void>;
   onStart: (input: StartInput) => Promise<void>;
@@ -28,6 +50,61 @@ function providerConfigured(settings: CollectorSettings, provider: CollectorProv
   return settings.fofaApiKeyConfigured
     && Boolean(settings.fofaApiBaseUrl.trim())
     && (!fofaScopeRequiresTianyan(prompt) || settings.tianyanApiKeyConfigured);
+}
+
+function buildSyncKey(snapshot: RouteRecycleState, dirty: boolean): string {
+  return `${dirty ? "1" : "0"}\u0000${JSON.stringify(snapshot)}`;
+}
+
+function useRouteRecycleSync({ host, registerSerializer, snapshot, dirty, shouldSyncInitial }: {
+  host: PluginHost;
+  registerSerializer?: StateSerializerRegistrar;
+  snapshot: RouteRecycleState;
+  dirty: boolean;
+  shouldSyncInitial: boolean;
+}) {
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
+  const lastSyncedKeyRef = useRef<string | undefined>(shouldSyncInitial ? undefined : buildSyncKey(snapshot, dirty));
+  useLayoutEffect(() => {
+    if (!registerSerializer) return;
+    return registerSerializer(() => snapshotRef.current);
+  }, [registerSerializer]);
+  useEffect(() => {
+    const key = buildSyncKey(snapshot, dirty);
+    if (key === lastSyncedKeyRef.current) return;
+    lastSyncedKeyRef.current = key;
+    writeHostState(host, snapshot, { dirty });
+  }, [dirty, host, snapshot]);
+}
+
+function useRouteViewState(host: PluginHost, registerSerializer?: StateSerializerRegistrar) {
+  const initialRef = useRef<{ projectId?: string; restored?: RouteRecycleState; hadCorruptRaw: boolean }>();
+  if (!initialRef.current) {
+    const projectId = extractContextProjectId(host.context);
+    const raw = readHostState(host);
+    const restored = restoreRouteState(raw, projectId);
+    initialRef.current = { projectId, restored, hadCorruptRaw: raw !== undefined && restored === undefined };
+  }
+  const { projectId, restored, hadCorruptRaw } = initialRef.current;
+  const [tab, setTab] = useState<DashboardTab>(() => restored?.tab ?? "runs");
+  const [selectedRunId, setSelectedRunId] = useState<string | undefined>(() => restored?.selectedRunId);
+  const [assetRunId, setAssetRunId] = useState<string | undefined>(() => restored?.assetRunId);
+  const [filter, setFilter] = useState<CollectionStatusFilter>(() => restored?.runFilter ?? "all");
+  const [query, setQuery] = useState(() => restored?.query ?? "");
+  const [assetFilters, setAssetFilters] = useState<AssetFilters>(() => (
+    restored?.assetFilters ?? { ...INITIAL_ASSET_FILTERS, runId: restored?.assetRunId }
+  ));
+  const [collectDraft, setCollectDraft] = useState<CollectDraftState>(() => restored?.collectDraft ?? EMPTY_COLLECT_DRAFT);
+  const snapshot = useMemo(() => createRouteStateSnapshot({
+    projectId, tab, runFilter: filter, query, selectedRunId, assetRunId, assetFilters, collectDraft,
+  }), [assetFilters, assetRunId, collectDraft, filter, projectId, query, selectedRunId, tab]);
+  const dirty = isCollectDraftDirty(collectDraft);
+  useRouteRecycleSync({ host, registerSerializer, snapshot, dirty, shouldSyncInitial: dirty || hadCorruptRaw });
+  return {
+    tab, setTab, selectedRunId, setSelectedRunId, assetRunId, setAssetRunId,
+    filter, setFilter, query, setQuery, assetFilters, setAssetFilters, collectDraft, setCollectDraft,
+  };
 }
 
 type Metrics = ReturnType<typeof collectionMetrics>;
@@ -45,44 +122,50 @@ function DashboardHeader({ metrics, onOpenCollect, onRefresh }: { metrics: Metri
   </header>;
 }
 
-export function AssetDiscoveryApp({ api }: DashboardProps) {
+export function AssetDiscoveryApp({ api, host, registerSerializer }: DashboardProps) {
   const dashboard = useDashboardState(api);
   const { colorMode } = useThemeSettings();
-  const [tab, setTab] = useState<DashboardTab>("runs");
-  const [selectedRunId, setSelectedRunId] = useState<string>();
-  const [assetRunId, setAssetRunId] = useState<string>();
-  const [filter, setFilter] = useState<CollectionStatusFilter>("all");
-  const [query, setQuery] = useState("");
-  const [collectOpen, setCollectOpen] = useState(false);
+  const state = useRouteViewState(host, registerSerializer);
   const [notice, setNotice] = useState<string>();
   const metrics = useMemo(() => collectionMetrics(dashboard.runs), [dashboard.runs]);
   const openAssets = useCallback((runId: string) => {
-    setAssetRunId(runId);
-    setTab("assets");
-  }, []);
+    state.setAssetRunId(runId);
+    state.setAssetFilters((current) => ({ ...current, runId, page: 1 }));
+    state.setTab("assets");
+  }, [state.setAssetFilters, state.setAssetRunId, state.setTab]);
   const openSettings = useCallback(async () => { await api.openSettings(); }, [api]);
+  const openCollect = useCallback(() => {
+    const provider: CollectorProvider = dashboard.settings?.provider === "fofa" ? "fofa" : "hunter";
+    state.setCollectDraft({ ...EMPTY_COLLECT_DRAFT, open: true, provider });
+  }, [dashboard.settings, state.setCollectDraft]);
+  const closeCollect = useCallback(() => {
+    state.setCollectDraft(EMPTY_COLLECT_DRAFT);
+  }, [state.setCollectDraft]);
   const startCollection = useCallback(async (input: StartInput) => {
     const result = await api.start(input);
     const runId = result.collection_run_id || result.run_id || result.process.id;
-    setFilter("all");
-    setTab("runs");
-    setCollectOpen(false);
+    state.setFilter("all");
+    state.setTab("runs");
+    state.setCollectDraft(EMPTY_COLLECT_DRAFT);
     const loadState = await dashboard.loadRuns(true);
-    if (loadState === "ok") setSelectedRunId(runId);
+    if (loadState === "ok") state.setSelectedRunId(runId);
     setNotice(`资产收集已启动（任务 ID：${runId}）`);
-  }, [api, dashboard.loadRuns]);
+  }, [api, dashboard.loadRuns, state.setCollectDraft, state.setFilter, state.setSelectedRunId, state.setTab]);
   useEffect(() => {
-    if (assetRunId && !dashboard.runs.some((run) => run.id === assetRunId)) setAssetRunId(undefined);
-  }, [assetRunId, dashboard.runs]);
+    if (!dashboard.runsLoaded || dashboard.runsLoading) return;
+    if (!state.assetRunId || dashboard.runs.some((run) => run.id === state.assetRunId)) return;
+    state.setAssetRunId(undefined);
+    state.setAssetFilters((current) => (current.runId ? { ...current, runId: undefined, page: 1 } : current));
+  }, [dashboard.runs, dashboard.runsLoaded, dashboard.runsLoading, state.assetRunId, state.setAssetFilters, state.setAssetRunId]);
 
   return <main className="ad-app" data-color-mode={colorMode}>
-    <DashboardHeader metrics={metrics} onOpenCollect={() => setCollectOpen(true)} onRefresh={() => void dashboard.refresh()} />
+    <DashboardHeader metrics={metrics} onOpenCollect={openCollect} onRefresh={() => void dashboard.refresh()} />
     {notice ? <p className="ad-toast" role="status">{notice}</p> : null}
-    <Tabs label="资产发现页面" value={tab} onValueChange={value => { if (value !== "runs" && value !== "assets") throw new Error("Invalid asset discovery tab"); setTab(value); }} items={[
-      { value: "runs", label: `收集操作台${metrics.running ? ` · ${metrics.running}` : ""}`, content: <RunsPanel api={api} runs={dashboard.runs} loading={dashboard.runsLoading} error={dashboard.runsError} selectedRunId={selectedRunId} filter={filter} query={query} onSelect={setSelectedRunId} onDeleted={(runId) => { dashboard.removeRun(runId); setSelectedRunId(undefined); }} onFilter={setFilter} onQuery={setQuery} onRefresh={async () => { await dashboard.loadRuns(true); }} onStart={() => setCollectOpen(true)} onOpenAssets={openAssets} onOpenSettings={openSettings} /> },
-      { value: "assets", label: `资产池 · ${metrics.assets}`, content: <AssetPool api={api} runs={dashboard.runs} selectedRunId={assetRunId} onSelectedRunId={setAssetRunId} /> },
+    <Tabs label="资产发现页面" value={state.tab} onValueChange={value => { if (value !== "runs" && value !== "assets") throw new Error("Invalid asset discovery tab"); state.setTab(value); }} items={[
+      { value: "runs", label: `收集操作台${metrics.running ? ` · ${metrics.running}` : ""}`, content: <RunsPanel api={api} runs={dashboard.runs} loading={dashboard.runsLoading} error={dashboard.runsError} selectedRunId={state.selectedRunId} filter={state.filter} query={state.query} onSelect={state.setSelectedRunId} onDeleted={(runId) => { dashboard.removeRun(runId); state.setSelectedRunId(undefined); }} onFilter={state.setFilter} onQuery={state.setQuery} onRefresh={async () => { await dashboard.loadRuns(true); }} onStart={openCollect} onOpenAssets={openAssets} onOpenSettings={openSettings} /> },
+      { value: "assets", label: `资产池 · ${metrics.assets}`, content: <AssetPool api={api} runs={dashboard.runs} selectedRunId={state.assetRunId} filters={state.assetFilters} onFilters={state.setAssetFilters} onSelectedRunId={state.setAssetRunId} /> },
     ]} />
-    {collectOpen ? <CollectModal settings={dashboard.settings} settingsReady={dashboard.settingsReady} settingsError={dashboard.settingsError} defaults={dashboard.defaults} defaultsReady={dashboard.defaultsReady} defaultsError={dashboard.defaultsError} onClose={() => setCollectOpen(false)} onOpenSettings={openSettings} onStart={startCollection} /> : null}
+    {state.collectDraft.open ? <CollectModal draft={state.collectDraft} settings={dashboard.settings} settingsReady={dashboard.settingsReady} settingsError={dashboard.settingsError} defaults={dashboard.defaults} defaultsReady={dashboard.defaultsReady} defaultsError={dashboard.defaultsError} onDraftChange={state.setCollectDraft} onClose={closeCollect} onOpenSettings={openSettings} onStart={startCollection} /> : null}
   </main>;
 }
 
@@ -105,19 +188,17 @@ function CollectFields({ provider, prompt, name, workdir, saving, onProvider, on
   </>;
 }
 
-function CollectModal({ settings, settingsReady, settingsError, defaults, defaultsReady, defaultsError, onClose, onOpenSettings, onStart }: CollectModalProps) {
-  const [provider, setProvider] = useState<CollectorProvider>(settings?.provider === "fofa" ? "fofa" : "hunter");
-  const [providerTouched, setProviderTouched] = useState(false);
-  const [prompt, setPrompt] = useState("");
-  const [name, setName] = useState("");
-  const [workdir, setWorkdir] = useState("");
+function CollectModal({ draft, settings, settingsReady, settingsError, defaults, defaultsReady, defaultsError, onDraftChange, onClose, onOpenSettings, onStart }: CollectModalProps) {
+  const provider: CollectorProvider = draft.provider ?? (settings?.provider === "fofa" ? "fofa" : "hunter");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   useEffect(() => {
-    if (!providerTouched && settings) setProvider(settings.provider === "fofa" ? "fofa" : "hunter");
-  }, [providerTouched, settings]);
+    if (draft.providerTouched || !settings) return;
+    const nextProvider: CollectorProvider = settings.provider === "fofa" ? "fofa" : "hunter";
+    if (draft.provider !== nextProvider) onDraftChange((current) => ({ ...current, provider: nextProvider }));
+  }, [draft.provider, draft.providerTouched, onDraftChange, settings]);
   const settingsUnavailable = !settingsReady || !settings;
-  const configurationIncomplete = !settings || !providerConfigured(settings, provider, prompt);
+  const configurationIncomplete = !settings || !providerConfigured(settings, provider, draft.prompt);
   const close = () => { if (!saving) onClose(); };
   const openSettings = async () => {
     try {
@@ -128,7 +209,7 @@ function CollectModal({ settings, settingsReady, settingsError, defaults, defaul
     }
   };
   const start = async () => {
-    const normalizedPrompt = normalizeCollectorScope(prompt);
+    const normalizedPrompt = normalizeCollectorScope(draft.prompt);
     const scopeError = validateCollectorScope(provider, normalizedPrompt);
     if (scopeError) return setError(scopeError);
     if (settingsUnavailable) return setError(settingsError || "资产发现设置尚未读取成功。");
@@ -137,7 +218,7 @@ function CollectModal({ settings, settingsReady, settingsError, defaults, defaul
     setSaving(true);
     setError(undefined);
     try {
-      await onStart({ prompt: normalizedPrompt, name: name.trim() || undefined, provider, workdir: workdir.trim() || undefined });
+      await onStart({ prompt: normalizedPrompt, name: draft.name.trim() || undefined, provider, workdir: draft.workdir.trim() || undefined });
     } catch (reason) {
       setError(`启动资产收集失败：${String(reason)}`);
     } finally {
@@ -145,7 +226,7 @@ function CollectModal({ settings, settingsReady, settingsError, defaults, defaul
     }
   };
   return <Modal title="启动资产收集" busy={saving} onClose={close} footer={<><Button disabled={saving} onClick={close}>取消</Button><Button className="primary" loading={saving} disabled={settingsUnavailable || configurationIncomplete || !defaultsReady || !defaults} onClick={() => void start()}>启动</Button></>}>
-    <CollectFields provider={provider} prompt={prompt} name={name} workdir={workdir} saving={saving} onProvider={(value) => { setProviderTouched(true); setProvider(value); }} onPrompt={setPrompt} onName={setName} onWorkdir={setWorkdir} />
+    <CollectFields provider={provider} prompt={draft.prompt} name={draft.name} workdir={draft.workdir} saving={saving} onProvider={(value) => onDraftChange((current) => ({ ...current, provider: value, providerTouched: true }))} onPrompt={(value) => onDraftChange((current) => ({ ...current, prompt: value }))} onName={(value) => onDraftChange((current) => ({ ...current, name: value }))} onWorkdir={(value) => onDraftChange((current) => ({ ...current, workdir: value }))} />
     <p className="ad-muted ad-form-note">访问模式：{defaultsReady && defaults ? `继承批量默认：${approvalModeLabel(defaults.approval_mode)}` : defaultsError ? "任务默认设置不可用" : "正在读取任务默认设置…"}</p>
     {configurationIncomplete ? <Notice action={<Button className="compact" disabled={saving} onClick={() => void openSettings()}>前往插件设置</Button>}>当前数据源配置不完整，无法启动收集任务。</Notice> : null}
     {settingsError ? <p className="ad-field-error">{settingsError}</p> : null}{defaultsError ? <p className="ad-field-error">{defaultsError}</p> : null}{error ? <p className="ad-field-error">{error}</p> : null}

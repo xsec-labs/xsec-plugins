@@ -1,27 +1,27 @@
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AssetDiscoveryApi } from "./host";
-import type { CollectorProvider, CollectorSettings } from "./types";
+import type {
+  CollectorSettings,
+  PluginHost,
+  SettingsDraftFields,
+  SettingsRecycleState,
+  StateSerializerRegistrar,
+} from "./types";
+import {
+  RECYCLE_STATE_VERSION,
+  createSettingsStateSnapshot,
+  isSettingsDraftDirty,
+  mergeRestoredSettingsDraft,
+  readHostState,
+  restoreSettingsState,
+  settingsDraftFrom,
+  writeHostState,
+} from "./recycle-state";
 import { Badge, Button, ConfirmModal, Field, Input, Select } from "./ui";
 
 type CredentialKind = "hunter" | "fofa" | "tianyan";
 type Credentials = Record<CredentialKind, string>;
-type SettingsDraft = {
-  provider: CollectorProvider;
-  hunterApiBaseUrl: string;
-  fofaApiBaseUrl: string;
-  hunterSkillPath: string;
-  fofaSkillPath: string;
-};
-
-function draftFrom(settings: CollectorSettings): SettingsDraft {
-  return {
-    provider: settings.provider === "fofa" ? "fofa" : "hunter",
-    hunterApiBaseUrl: settings.hunterApiBaseUrl ?? "",
-    fofaApiBaseUrl: settings.fofaApiBaseUrl ?? "",
-    hunterSkillPath: settings.hunterSkillPath ?? "",
-    fofaSkillPath: settings.fofaSkillPath ?? "",
-  };
-}
+type SettingsDraft = SettingsDraftFields;
 
 function normalizedDraft(draft: SettingsDraft): SettingsDraft {
   return {
@@ -33,7 +33,7 @@ function normalizedDraft(draft: SettingsDraft): SettingsDraft {
   };
 }
 
-function useSettingsReader(api: AssetDiscoveryApi) {
+function useSettingsReader(api: AssetDiscoveryApi, initialRestoredDraft?: Partial<SettingsDraft>) {
   const [settings, setSettings] = useState<CollectorSettings>();
   const [draft, setDraft] = useState<SettingsDraft>();
   const [isSettingsReady, setSettingsReady] = useState(false);
@@ -41,6 +41,7 @@ function useSettingsReader(api: AssetDiscoveryApi) {
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const requestGeneration = useRef(0);
+  const pendingRestoredRef = useRef<Partial<SettingsDraft> | undefined>(initialRestoredDraft);
   const load = useCallback(async (replaceDraft = true) => {
     const generation = ++requestGeneration.current;
     let settingsReady = false;
@@ -50,7 +51,13 @@ function useSettingsReader(api: AssetDiscoveryApi) {
       const next = await api.settings();
       if (generation !== requestGeneration.current) return false;
       setSettings(next);
-      setDraft((current) => replaceDraft || !current ? draftFrom(next) : current);
+      const pendingRestored = replaceDraft ? pendingRestoredRef.current : undefined;
+      if (replaceDraft) pendingRestoredRef.current = undefined;
+      setDraft((current) => (
+        pendingRestored
+          ? mergeRestoredSettingsDraft(next, pendingRestored)
+          : replaceDraft || !current ? settingsDraftFrom(next) : current
+      ));
       setError(undefined);
       settingsReady = true;
     } catch (reason) {
@@ -68,10 +75,64 @@ function useSettingsReader(api: AssetDiscoveryApi) {
   const update = <K extends keyof SettingsDraft>(key: K, value: SettingsDraft[K]) => {
     setDraft((current) => current ? { ...current, [key]: value } : current);
   };
-  return { settings, draft, isSettingsReady, loading, error, notice, load, update, setSettings, setDraft, setError, setNotice };
+  return {
+    settings, draft, isSettingsReady, loading, error, notice, pendingRestoredRef,
+    load, update, setSettings, setDraft, setError, setNotice,
+  };
 }
 
-function useSettingsSave({ api, draft, settingsReady, setSettings, setDraft, setError, setNotice }: {
+function computeSettingsSnapshot(
+  settings: CollectorSettings | undefined,
+  draft: SettingsDraft | undefined,
+  pendingRestored: Partial<SettingsDraft> | undefined,
+): SettingsRecycleState | undefined {
+  if (settings && draft) {
+    return isSettingsDraftDirty(settings, draft) ? createSettingsStateSnapshot(draft) : undefined;
+  }
+  if (pendingRestored) {
+    return { version: RECYCLE_STATE_VERSION, kind: "settings", draftFields: pendingRestored };
+  }
+  return undefined;
+}
+
+function useSettingsRecycleSync({ host, registerSerializer, settings, draft, pendingRestoredRef, hadRawState }: {
+  host: PluginHost;
+  registerSerializer?: StateSerializerRegistrar;
+  settings?: CollectorSettings;
+  draft?: SettingsDraft;
+  pendingRestoredRef: { current: Partial<SettingsDraft> | undefined };
+  hadRawState: boolean;
+}) {
+  const snapshot = computeSettingsSnapshot(settings, draft, pendingRestoredRef.current);
+  const snapshotRef = useRef<SettingsRecycleState | undefined>(snapshot);
+  snapshotRef.current = snapshot;
+  const lastSentRef = useRef<string | undefined>(hadRawState ? "__initial__" : undefined);
+  useLayoutEffect(() => {
+    if (!registerSerializer) return;
+    return registerSerializer(() => snapshotRef.current);
+  }, [registerSerializer]);
+  useEffect(() => {
+    if (!settings || !draft) return;
+    if (snapshot) {
+      const serialized = JSON.stringify(snapshot);
+      if (lastSentRef.current === serialized) return;
+      lastSentRef.current = serialized;
+      writeHostState(host, snapshot, { dirty: true });
+      return;
+    }
+    if (lastSentRef.current !== undefined) {
+      lastSentRef.current = undefined;
+      writeHostState(host, undefined, { dirty: false });
+    }
+  }, [draft, host, settings, snapshot]);
+  return useCallback(() => {
+    snapshotRef.current = undefined;
+    lastSentRef.current = undefined;
+    writeHostState(host, undefined, { dirty: false });
+  }, [host]);
+}
+
+function useSettingsSave({ api, draft, settingsReady, setSettings, setDraft, setError, setNotice, onSaved }: {
   api: AssetDiscoveryApi;
   draft?: SettingsDraft;
   settingsReady: boolean;
@@ -79,6 +140,7 @@ function useSettingsSave({ api, draft, settingsReady, setSettings, setDraft, set
   setDraft: (value: SettingsDraft) => void;
   setError: (value: string | undefined) => void;
   setNotice: (value: string | undefined) => void;
+  onSaved: () => void;
 }) {
   const [saving, setSaving] = useState(false);
   const save = async () => {
@@ -89,7 +151,8 @@ function useSettingsSave({ api, draft, settingsReady, setSettings, setDraft, set
     try {
       const next = await api.saveSettings(normalizedDraft(draft));
       setSettings(next);
-      setDraft(draftFrom(next));
+      setDraft(settingsDraftFrom(next));
+      onSaved();
       setNotice("设置已保存；新的收集任务将使用这些默认值。");
     } catch (reason) {
       setError(`保存资产发现设置失败：${String(reason)}`);
@@ -190,9 +253,26 @@ function CredentialFields({ settings, credentials, disabled, onChange, onSave, o
   </>;
 }
 
-export function SettingsPage({ api }: { api: AssetDiscoveryApi }) {
-  const reader = useSettingsReader(api);
-  const settingsSave = useSettingsSave({ api, draft: reader.draft, settingsReady: reader.isSettingsReady, setSettings: reader.setSettings, setDraft: reader.setDraft, setError: reader.setError, setNotice: reader.setNotice });
+export function SettingsPage({ api, host, registerSerializer }: {
+  api: AssetDiscoveryApi;
+  host: PluginHost;
+  registerSerializer?: StateSerializerRegistrar;
+}) {
+  const initialRef = useRef<{ restored?: SettingsRecycleState; hadRawState: boolean }>();
+  if (!initialRef.current) {
+    const raw = readHostState(host);
+    initialRef.current = { restored: restoreSettingsState(raw), hadRawState: raw !== undefined };
+  }
+  const reader = useSettingsReader(api, initialRef.current.restored?.draftFields);
+  const clearPersistedState = useSettingsRecycleSync({
+    host,
+    registerSerializer,
+    settings: reader.settings,
+    draft: reader.draft,
+    pendingRestoredRef: reader.pendingRestoredRef,
+    hadRawState: initialRef.current.hadRawState,
+  });
+  const settingsSave = useSettingsSave({ api, draft: reader.draft, settingsReady: reader.isSettingsReady, setSettings: reader.setSettings, setDraft: reader.setDraft, setError: reader.setError, setNotice: reader.setNotice, onSaved: clearPersistedState });
   const credentials = useCredentials({ api, refresh: async () => { await reader.load(false); }, settingsReady: reader.isSettingsReady, setError: reader.setError, setNotice: reader.setNotice });
   const saving = settingsSave.saving || credentials.saving;
   const settingsDisabled = saving || !reader.isSettingsReady;

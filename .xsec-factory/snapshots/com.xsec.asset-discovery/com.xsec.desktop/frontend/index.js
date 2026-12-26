@@ -616,6 +616,226 @@ function toolLabel(tool) {
   return tool.name?.trim() || "\u5DE5\u5177\u8C03\u7528";
 }
 
+// frontend-src/recycle-state.ts
+var RECYCLE_STATE_VERSION = 1;
+var MAX_RECYCLE_STATE_BYTES = 16 * 1024;
+var DEFAULT_ASSET_PAGE = 1;
+var DEFAULT_ASSET_PAGE_SIZE = 50;
+var INITIAL_ASSET_FILTERS = {
+  importedOnly: false,
+  page: DEFAULT_ASSET_PAGE,
+  pageSize: DEFAULT_ASSET_PAGE_SIZE
+};
+var EMPTY_COLLECT_DRAFT = {
+  open: false,
+  prompt: "",
+  name: "",
+  workdir: "",
+  providerTouched: false
+};
+var SETTINGS_STRING_KEYS = [
+  "hunterApiBaseUrl",
+  "fofaApiBaseUrl",
+  "hunterSkillPath",
+  "fofaSkillPath"
+];
+var SETTINGS_DRAFT_KEYS = ["provider", ...SETTINGS_STRING_KEYS];
+var VALID_TABS = /* @__PURE__ */ new Set(["runs", "assets"]);
+var VALID_RUN_FILTERS = /* @__PURE__ */ new Set(["all", "running", "completed", "failed", "cancelled"]);
+var VALID_PROVIDERS = /* @__PURE__ */ new Set(["hunter", "fofa"]);
+var VALID_ASSET_PAGE_SIZES = /* @__PURE__ */ new Set([25, 50, 100]);
+var MAX_ID_BYTES = 256;
+var MAX_QUERY_BYTES = 512;
+var MAX_SHORT_TEXT_BYTES = 1024;
+var MAX_PROMPT_BYTES = 12 * 1024;
+var BUDGET_MIN_SHRINK_BYTES = 64;
+var BUDGET_SHRINK_DIVISOR = 4;
+var UTF8_ENCODER = new TextEncoder();
+function isRecord(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function utf8ByteLength(text) {
+  return UTF8_ENCODER.encode(text).length;
+}
+function truncateUtf8(text, maxBytes) {
+  if (maxBytes <= 0 || !text) return "";
+  if (utf8ByteLength(text) <= maxBytes) return text;
+  let result = "";
+  let bytes = 0;
+  for (const char of text) {
+    const charBytes = utf8ByteLength(char);
+    if (bytes + charBytes > maxBytes) break;
+    result += char;
+    bytes += charBytes;
+  }
+  return result;
+}
+function sanitizeOptionalId(value) {
+  if (typeof value !== "string") return void 0;
+  const trimmed = value.trim();
+  return trimmed ? truncateUtf8(trimmed, MAX_ID_BYTES) : void 0;
+}
+function sanitizeBoundedString(value, maxBytes) {
+  return typeof value === "string" ? truncateUtf8(value, maxBytes) : "";
+}
+function sanitizeProvider(value) {
+  return typeof value === "string" && VALID_PROVIDERS.has(value) ? value : void 0;
+}
+function extractContextProjectId(context) {
+  if (!isRecord(context)) return void 0;
+  const direct = sanitizeOptionalId(context.projectId);
+  if (direct) return direct;
+  if (isRecord(context.project)) {
+    const nested = sanitizeOptionalId(context.project.projectId) ?? sanitizeOptionalId(context.project.id);
+    if (nested) return nested;
+  }
+  if (isRecord(context.workspace) && isRecord(context.workspace.binding)) {
+    return sanitizeOptionalId(context.workspace.binding.projectId);
+  }
+  return void 0;
+}
+function readHostState(host) {
+  return typeof host.getState === "function" ? host.getState() : void 0;
+}
+function writeHostState(host, value, options) {
+  if (typeof host.setState === "function") host.setState(value, options);
+}
+function isCollectDraftDirty(draft) {
+  if (!draft?.open) return false;
+  return Boolean(draft.prompt.trim() || draft.name.trim() || draft.workdir.trim());
+}
+function sanitizeAssetFilters(raw, fallbackRunId) {
+  if (!isRecord(raw)) return { ...INITIAL_ASSET_FILTERS, runId: fallbackRunId };
+  const runId = fallbackRunId ?? sanitizeOptionalId(raw.runId);
+  const provider = sanitizeProvider(raw.provider);
+  const query = sanitizeBoundedString(raw.query, MAX_QUERY_BYTES).trim() || void 0;
+  const importedOnly = typeof raw.importedOnly === "boolean" ? raw.importedOnly : false;
+  const page2 = typeof raw.page === "number" && Number.isSafeInteger(raw.page) && raw.page >= DEFAULT_ASSET_PAGE ? raw.page : DEFAULT_ASSET_PAGE;
+  const pageSize = typeof raw.pageSize === "number" && VALID_ASSET_PAGE_SIZES.has(raw.pageSize) ? raw.pageSize : DEFAULT_ASSET_PAGE_SIZE;
+  return { ...runId ? { runId } : {}, ...provider ? { provider } : {}, ...query ? { query } : {}, importedOnly, page: page2, pageSize };
+}
+function sanitizeCollectDraft(raw) {
+  if (!isRecord(raw) || raw.open !== true) return void 0;
+  const provider = sanitizeProvider(raw.provider);
+  const providerTouched = typeof raw.providerTouched === "boolean" ? raw.providerTouched : Boolean(provider);
+  return {
+    open: true,
+    ...provider ? { provider } : {},
+    providerTouched,
+    prompt: sanitizeBoundedString(raw.prompt, MAX_PROMPT_BYTES),
+    name: sanitizeBoundedString(raw.name, MAX_SHORT_TEXT_BYTES),
+    workdir: sanitizeBoundedString(raw.workdir, MAX_SHORT_TEXT_BYTES)
+  };
+}
+function fitRouteSnapshotBudget(snapshot) {
+  if (utf8ByteLength(JSON.stringify(snapshot)) < MAX_RECYCLE_STATE_BYTES) return snapshot;
+  if (!snapshot.collectDraft) return { ...snapshot, query: "" };
+  const withoutPrompt = { ...snapshot, collectDraft: { ...snapshot.collectDraft, prompt: "" } };
+  const remaining = MAX_RECYCLE_STATE_BYTES - 1 - utf8ByteLength(JSON.stringify(withoutPrompt));
+  if (remaining <= 0) return { ...snapshot, collectDraft: void 0 };
+  let budget = remaining;
+  while (budget >= 0) {
+    const candidate = {
+      ...snapshot,
+      collectDraft: { ...snapshot.collectDraft, prompt: truncateUtf8(snapshot.collectDraft.prompt, budget) }
+    };
+    if (utf8ByteLength(JSON.stringify(candidate)) < MAX_RECYCLE_STATE_BYTES) return candidate;
+    budget -= Math.max(BUDGET_MIN_SHRINK_BYTES, Math.ceil(budget / BUDGET_SHRINK_DIVISOR));
+  }
+  return withoutPrompt;
+}
+function createRouteStateSnapshot(input) {
+  const projectId = sanitizeOptionalId(input.projectId);
+  const tab = VALID_TABS.has(input.tab) ? input.tab : "runs";
+  const runFilter = VALID_RUN_FILTERS.has(input.runFilter) ? input.runFilter : "all";
+  const query = sanitizeBoundedString(input.query, MAX_QUERY_BYTES);
+  const selectedRunId = sanitizeOptionalId(input.selectedRunId);
+  const assetRunId = sanitizeOptionalId(input.assetRunId ?? input.assetFilters.runId);
+  const assetFilters = sanitizeAssetFilters(input.assetFilters, assetRunId);
+  const collectDraft = sanitizeCollectDraft(input.collectDraft);
+  return fitRouteSnapshotBudget({
+    version: RECYCLE_STATE_VERSION,
+    kind: "route",
+    ...projectId ? { projectId } : {},
+    tab,
+    runFilter,
+    query,
+    ...selectedRunId ? { selectedRunId } : {},
+    ...assetRunId ? { assetRunId } : {},
+    assetFilters,
+    ...collectDraft ? { collectDraft } : {}
+  });
+}
+function restoreRouteState(raw, expectedProjectId) {
+  if (!isRecord(raw) || raw.version !== RECYCLE_STATE_VERSION || raw.kind !== "route") return void 0;
+  if (raw.projectId !== void 0 && raw.projectId !== null && typeof raw.projectId !== "string") return void 0;
+  const restoredProjectId = sanitizeOptionalId(raw.projectId);
+  if ((restoredProjectId ?? null) !== (sanitizeOptionalId(expectedProjectId) ?? null)) return void 0;
+  const tab = typeof raw.tab === "string" && VALID_TABS.has(raw.tab) ? raw.tab : "runs";
+  const runFilter = typeof raw.runFilter === "string" && VALID_RUN_FILTERS.has(raw.runFilter) ? raw.runFilter : "all";
+  const assetRunId = sanitizeOptionalId(raw.assetRunId) ?? (isRecord(raw.assetFilters) ? sanitizeOptionalId(raw.assetFilters.runId) : void 0);
+  return createRouteStateSnapshot({
+    projectId: restoredProjectId,
+    tab,
+    runFilter,
+    query: sanitizeBoundedString(raw.query, MAX_QUERY_BYTES),
+    selectedRunId: sanitizeOptionalId(raw.selectedRunId),
+    assetRunId,
+    assetFilters: sanitizeAssetFilters(raw.assetFilters, assetRunId),
+    collectDraft: sanitizeCollectDraft(raw.collectDraft)
+  });
+}
+function settingsDraftFrom(settings) {
+  return {
+    provider: settings.provider === "fofa" ? "fofa" : "hunter",
+    hunterApiBaseUrl: settings.hunterApiBaseUrl ?? "",
+    fofaApiBaseUrl: settings.fofaApiBaseUrl ?? "",
+    hunterSkillPath: settings.hunterSkillPath ?? "",
+    fofaSkillPath: settings.fofaSkillPath ?? ""
+  };
+}
+function pickSettingsDraftFields(draft) {
+  return {
+    provider: draft.provider === "fofa" ? "fofa" : "hunter",
+    hunterApiBaseUrl: sanitizeBoundedString(draft.hunterApiBaseUrl, MAX_SHORT_TEXT_BYTES),
+    fofaApiBaseUrl: sanitizeBoundedString(draft.fofaApiBaseUrl, MAX_SHORT_TEXT_BYTES),
+    hunterSkillPath: sanitizeBoundedString(draft.hunterSkillPath, MAX_SHORT_TEXT_BYTES),
+    fofaSkillPath: sanitizeBoundedString(draft.fofaSkillPath, MAX_SHORT_TEXT_BYTES)
+  };
+}
+function isSettingsDraftDirty(settings, draft) {
+  const baseline = settingsDraftFrom(settings);
+  return SETTINGS_DRAFT_KEYS.some((key) => draft[key] !== baseline[key]);
+}
+function mergeRestoredSettingsDraft(settings, restored) {
+  const baseline = settingsDraftFrom(settings);
+  return restored ? { ...baseline, ...restored } : baseline;
+}
+function sanitizePartialSettingsDraft(raw) {
+  if (!isRecord(raw)) return void 0;
+  const draftFields = {};
+  const provider = sanitizeProvider(raw.provider);
+  if (provider) draftFields.provider = provider;
+  for (const key of SETTINGS_STRING_KEYS) {
+    if (typeof raw[key] === "string") draftFields[key] = truncateUtf8(raw[key], MAX_SHORT_TEXT_BYTES);
+  }
+  return Object.keys(draftFields).length > 0 ? draftFields : void 0;
+}
+function createSettingsStateSnapshot(draft) {
+  return {
+    version: RECYCLE_STATE_VERSION,
+    kind: "settings",
+    draftFields: pickSettingsDraftFields(draft)
+  };
+}
+function restoreSettingsState(raw) {
+  if (!isRecord(raw) || raw.version !== RECYCLE_STATE_VERSION || raw.kind !== "settings") return void 0;
+  const draftFields = sanitizePartialSettingsDraft(raw.draftFields);
+  if (!draftFields) return void 0;
+  const snapshot = { version: RECYCLE_STATE_VERSION, kind: "settings", draftFields };
+  return utf8ByteLength(JSON.stringify(snapshot)) < MAX_RECYCLE_STATE_BYTES ? snapshot : void 0;
+}
+
 // node_modules/.pnpm/preact@10.27.2/node_modules/preact/jsx-runtime/dist/jsxRuntime.module.js
 var f3 = 0;
 var i3 = Array.isArray;
@@ -869,10 +1089,8 @@ function StageMark({ state }) {
 }
 
 // frontend-src/asset-pool.tsx
-var INITIAL_FILTERS = { importedOnly: false, page: 1, pageSize: 50 };
-function AssetPool({ api, runs, selectedRunId, onSelectedRunId }) {
-  const [filters, setFilters] = d2({ ...INITIAL_FILTERS, runId: selectedRunId });
-  const [queryDraft, setQueryDraft] = d2("");
+function AssetPool({ api, runs, selectedRunId, filters, onFilters, onSelectedRunId }) {
+  const [queryDraft, setQueryDraft] = d2(() => filters.query ?? "");
   const [page2, setPage] = d2();
   const [selected, setSelected] = d2([]);
   const [loading, setLoading] = d2(false);
@@ -897,7 +1115,7 @@ function AssetPool({ api, runs, selectedRunId, onSelectedRunId }) {
       if (latestFilters.current !== requestedFilters) return;
       const lastPage = Math.max(1, Math.ceil(next.total / requestedFilters.pageSize));
       if (!next.items.length && requestedFilters.page > lastPage) {
-        setFilters((current) => ({ ...current, page: lastPage }));
+        onFilters((current) => ({ ...current, page: lastPage }));
         return;
       }
       setPage(next);
@@ -907,14 +1125,14 @@ function AssetPool({ api, runs, selectedRunId, onSelectedRunId }) {
     } finally {
       if (latestFilters.current === requestedFilters) setLoading(false);
     }
-  }, [api, filters]);
+  }, [api, filters, onFilters]);
   y2(() => {
     void load();
   }, [load]);
   y2(() => {
-    if (selectedRunId !== filters.runId) setFilters((current) => ({ ...current, runId: selectedRunId, page: 1 }));
-  }, [filters.runId, selectedRunId]);
-  const update = (next) => setFilters((current) => ({ ...current, ...next, page: next.page ?? 1 }));
+    if (selectedRunId !== filters.runId) onFilters((current) => ({ ...current, runId: selectedRunId, page: 1 }));
+  }, [filters.runId, onFilters, selectedRunId]);
+  const update = (next) => onFilters((current) => ({ ...current, ...next, page: next.page ?? 1 }));
   const openImport = async () => {
     const generation = ++projectRequestGeneration.current;
     setImportOpen(true);
@@ -1069,6 +1287,7 @@ var RUN_REFRESH_INTERVAL_MS = 5e3;
 function useRuns(api) {
   const [runs, setRuns] = d2([]);
   const [runsLoading, setRunsLoading] = d2(true);
+  const [runsLoaded, setRunsLoaded] = d2(false);
   const [runsError, setRunsError] = d2();
   const requestGeneration = A2(0);
   const requestInFlight = A2();
@@ -1083,6 +1302,7 @@ function useRuns(api) {
           const next = await api.runs();
           if (generation !== requestGeneration.current) return "stale";
           setRuns(next);
+          setRunsLoaded(true);
           return "ok";
         } catch (reason) {
           if (generation !== requestGeneration.current) return "stale";
@@ -1111,7 +1331,7 @@ function useRuns(api) {
     requestGeneration.current += 1;
     setRuns((current) => current.filter((run) => run.id !== runId));
   }, []);
-  return { runs, runsLoading, runsError, loadRuns, removeRun };
+  return { runs, runsLoading, runsLoaded, runsError, loadRuns, removeRun };
 }
 function useCollectorSetup(api) {
   const [defaults, setDefaults] = d2();
@@ -1688,8 +1908,9 @@ function RunsPanel({
   const selected = visible.find((run) => run.id === selectedRunId) ?? visible[0];
   const initialLoading = loading && !runs.length;
   y2(() => {
+    if (loading || error) return;
     if (selectedRunId && !visible.some((run) => run.id === selectedRunId)) onSelect(visible[0]?.id);
-  }, [onSelect, selectedRunId, visible]);
+  }, [error, loading, onSelect, selectedRunId, visible]);
   const activateRun = (run, index, event) => {
     if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
@@ -1820,6 +2041,69 @@ function providerConfigured(settings, provider, prompt) {
   if (provider === "hunter") return settings.hunterApiKeyConfigured && Boolean(settings.hunterApiBaseUrl.trim());
   return settings.fofaApiKeyConfigured && Boolean(settings.fofaApiBaseUrl.trim()) && (!fofaScopeRequiresTianyan(prompt) || settings.tianyanApiKeyConfigured);
 }
+function buildSyncKey(snapshot, dirty) {
+  return `${dirty ? "1" : "0"}\0${JSON.stringify(snapshot)}`;
+}
+function useRouteRecycleSync({ host, registerSerializer, snapshot, dirty, shouldSyncInitial }) {
+  const snapshotRef = A2(snapshot);
+  snapshotRef.current = snapshot;
+  const lastSyncedKeyRef = A2(shouldSyncInitial ? void 0 : buildSyncKey(snapshot, dirty));
+  _2(() => {
+    if (!registerSerializer) return;
+    return registerSerializer(() => snapshotRef.current);
+  }, [registerSerializer]);
+  y2(() => {
+    const key = buildSyncKey(snapshot, dirty);
+    if (key === lastSyncedKeyRef.current) return;
+    lastSyncedKeyRef.current = key;
+    writeHostState(host, snapshot, { dirty });
+  }, [dirty, host, snapshot]);
+}
+function useRouteViewState(host, registerSerializer) {
+  const initialRef = A2();
+  if (!initialRef.current) {
+    const projectId2 = extractContextProjectId(host.context);
+    const raw = readHostState(host);
+    const restored2 = restoreRouteState(raw, projectId2);
+    initialRef.current = { projectId: projectId2, restored: restored2, hadCorruptRaw: raw !== void 0 && restored2 === void 0 };
+  }
+  const { projectId, restored, hadCorruptRaw } = initialRef.current;
+  const [tab, setTab] = d2(() => restored?.tab ?? "runs");
+  const [selectedRunId, setSelectedRunId] = d2(() => restored?.selectedRunId);
+  const [assetRunId, setAssetRunId] = d2(() => restored?.assetRunId);
+  const [filter, setFilter] = d2(() => restored?.runFilter ?? "all");
+  const [query, setQuery] = d2(() => restored?.query ?? "");
+  const [assetFilters, setAssetFilters] = d2(() => restored?.assetFilters ?? { ...INITIAL_ASSET_FILTERS, runId: restored?.assetRunId });
+  const [collectDraft, setCollectDraft] = d2(() => restored?.collectDraft ?? EMPTY_COLLECT_DRAFT);
+  const snapshot = T2(() => createRouteStateSnapshot({
+    projectId,
+    tab,
+    runFilter: filter,
+    query,
+    selectedRunId,
+    assetRunId,
+    assetFilters,
+    collectDraft
+  }), [assetFilters, assetRunId, collectDraft, filter, projectId, query, selectedRunId, tab]);
+  const dirty = isCollectDraftDirty(collectDraft);
+  useRouteRecycleSync({ host, registerSerializer, snapshot, dirty, shouldSyncInitial: dirty || hadCorruptRaw });
+  return {
+    tab,
+    setTab,
+    selectedRunId,
+    setSelectedRunId,
+    assetRunId,
+    setAssetRunId,
+    filter,
+    setFilter,
+    query,
+    setQuery,
+    assetFilters,
+    setAssetFilters,
+    collectDraft,
+    setCollectDraft
+  };
+}
 function DashboardHeader({ metrics, onOpenCollect, onRefresh }) {
   return /* @__PURE__ */ u3("header", { className: "ad-header", children: [
     /* @__PURE__ */ u3("div", { className: "ad-header-copy", children: [
@@ -1855,53 +2139,59 @@ function DashboardHeader({ metrics, onOpenCollect, onRefresh }) {
     ] })
   ] });
 }
-function AssetDiscoveryApp({ api }) {
+function AssetDiscoveryApp({ api, host, registerSerializer }) {
   const dashboard = useDashboardState(api);
   const { colorMode } = useThemeSettings();
-  const [tab, setTab] = d2("runs");
-  const [selectedRunId, setSelectedRunId] = d2();
-  const [assetRunId, setAssetRunId] = d2();
-  const [filter, setFilter] = d2("all");
-  const [query, setQuery] = d2("");
-  const [collectOpen, setCollectOpen] = d2(false);
+  const state = useRouteViewState(host, registerSerializer);
   const [notice, setNotice] = d2();
   const metrics = T2(() => collectionMetrics(dashboard.runs), [dashboard.runs]);
   const openAssets = q2((runId) => {
-    setAssetRunId(runId);
-    setTab("assets");
-  }, []);
+    state.setAssetRunId(runId);
+    state.setAssetFilters((current) => ({ ...current, runId, page: 1 }));
+    state.setTab("assets");
+  }, [state.setAssetFilters, state.setAssetRunId, state.setTab]);
   const openSettings = q2(async () => {
     await api.openSettings();
   }, [api]);
+  const openCollect = q2(() => {
+    const provider = dashboard.settings?.provider === "fofa" ? "fofa" : "hunter";
+    state.setCollectDraft({ ...EMPTY_COLLECT_DRAFT, open: true, provider });
+  }, [dashboard.settings, state.setCollectDraft]);
+  const closeCollect = q2(() => {
+    state.setCollectDraft(EMPTY_COLLECT_DRAFT);
+  }, [state.setCollectDraft]);
   const startCollection = q2(async (input) => {
     const result = await api.start(input);
     const runId = result.collection_run_id || result.run_id || result.process.id;
-    setFilter("all");
-    setTab("runs");
-    setCollectOpen(false);
+    state.setFilter("all");
+    state.setTab("runs");
+    state.setCollectDraft(EMPTY_COLLECT_DRAFT);
     const loadState = await dashboard.loadRuns(true);
-    if (loadState === "ok") setSelectedRunId(runId);
+    if (loadState === "ok") state.setSelectedRunId(runId);
     setNotice(`\u8D44\u4EA7\u6536\u96C6\u5DF2\u542F\u52A8\uFF08\u4EFB\u52A1 ID\uFF1A${runId}\uFF09`);
-  }, [api, dashboard.loadRuns]);
+  }, [api, dashboard.loadRuns, state.setCollectDraft, state.setFilter, state.setSelectedRunId, state.setTab]);
   y2(() => {
-    if (assetRunId && !dashboard.runs.some((run) => run.id === assetRunId)) setAssetRunId(void 0);
-  }, [assetRunId, dashboard.runs]);
+    if (!dashboard.runsLoaded || dashboard.runsLoading) return;
+    if (!state.assetRunId || dashboard.runs.some((run) => run.id === state.assetRunId)) return;
+    state.setAssetRunId(void 0);
+    state.setAssetFilters((current) => current.runId ? { ...current, runId: void 0, page: 1 } : current);
+  }, [dashboard.runs, dashboard.runsLoaded, dashboard.runsLoading, state.assetRunId, state.setAssetFilters, state.setAssetRunId]);
   return /* @__PURE__ */ u3("main", { className: "ad-app", "data-color-mode": colorMode, children: [
-    /* @__PURE__ */ u3(DashboardHeader, { metrics, onOpenCollect: () => setCollectOpen(true), onRefresh: () => void dashboard.refresh() }),
+    /* @__PURE__ */ u3(DashboardHeader, { metrics, onOpenCollect: openCollect, onRefresh: () => void dashboard.refresh() }),
     notice ? /* @__PURE__ */ u3("p", { className: "ad-toast", role: "status", children: notice }) : null,
-    /* @__PURE__ */ u3(Tabs, { label: "\u8D44\u4EA7\u53D1\u73B0\u9875\u9762", value: tab, onValueChange: (value) => {
+    /* @__PURE__ */ u3(Tabs, { label: "\u8D44\u4EA7\u53D1\u73B0\u9875\u9762", value: state.tab, onValueChange: (value) => {
       if (value !== "runs" && value !== "assets") throw new Error("Invalid asset discovery tab");
-      setTab(value);
+      state.setTab(value);
     }, items: [
-      { value: "runs", label: `\u6536\u96C6\u64CD\u4F5C\u53F0${metrics.running ? ` \xB7 ${metrics.running}` : ""}`, content: /* @__PURE__ */ u3(RunsPanel, { api, runs: dashboard.runs, loading: dashboard.runsLoading, error: dashboard.runsError, selectedRunId, filter, query, onSelect: setSelectedRunId, onDeleted: (runId) => {
+      { value: "runs", label: `\u6536\u96C6\u64CD\u4F5C\u53F0${metrics.running ? ` \xB7 ${metrics.running}` : ""}`, content: /* @__PURE__ */ u3(RunsPanel, { api, runs: dashboard.runs, loading: dashboard.runsLoading, error: dashboard.runsError, selectedRunId: state.selectedRunId, filter: state.filter, query: state.query, onSelect: state.setSelectedRunId, onDeleted: (runId) => {
         dashboard.removeRun(runId);
-        setSelectedRunId(void 0);
-      }, onFilter: setFilter, onQuery: setQuery, onRefresh: async () => {
+        state.setSelectedRunId(void 0);
+      }, onFilter: state.setFilter, onQuery: state.setQuery, onRefresh: async () => {
         await dashboard.loadRuns(true);
-      }, onStart: () => setCollectOpen(true), onOpenAssets: openAssets, onOpenSettings: openSettings }) },
-      { value: "assets", label: `\u8D44\u4EA7\u6C60 \xB7 ${metrics.assets}`, content: /* @__PURE__ */ u3(AssetPool, { api, runs: dashboard.runs, selectedRunId: assetRunId, onSelectedRunId: setAssetRunId }) }
+      }, onStart: openCollect, onOpenAssets: openAssets, onOpenSettings: openSettings }) },
+      { value: "assets", label: `\u8D44\u4EA7\u6C60 \xB7 ${metrics.assets}`, content: /* @__PURE__ */ u3(AssetPool, { api, runs: dashboard.runs, selectedRunId: state.assetRunId, filters: state.assetFilters, onFilters: state.setAssetFilters, onSelectedRunId: state.setAssetRunId }) }
     ] }),
-    collectOpen ? /* @__PURE__ */ u3(CollectModal, { settings: dashboard.settings, settingsReady: dashboard.settingsReady, settingsError: dashboard.settingsError, defaults: dashboard.defaults, defaultsReady: dashboard.defaultsReady, defaultsError: dashboard.defaultsError, onClose: () => setCollectOpen(false), onOpenSettings: openSettings, onStart: startCollection }) : null
+    state.collectDraft.open ? /* @__PURE__ */ u3(CollectModal, { draft: state.collectDraft, settings: dashboard.settings, settingsReady: dashboard.settingsReady, settingsError: dashboard.settingsError, defaults: dashboard.defaults, defaultsReady: dashboard.defaultsReady, defaultsError: dashboard.defaultsError, onDraftChange: state.setCollectDraft, onClose: closeCollect, onOpenSettings: openSettings, onStart: startCollection }) : null
   ] });
 }
 function CollectFields({ provider, prompt, name, workdir, saving, onProvider, onPrompt, onName, onWorkdir }) {
@@ -1915,19 +2205,17 @@ function CollectFields({ provider, prompt, name, workdir, saving, onProvider, on
     /* @__PURE__ */ u3(Field, { label: "\u5DE5\u4F5C\u76EE\u5F55\uFF08\u53EF\u9009\uFF09", children: (props) => /* @__PURE__ */ u3(Input, { ...props, value: workdir, disabled: saving, onChange: (event) => onWorkdir(event.currentTarget.value), placeholder: "\u7559\u7A7A\u5219\u4F7F\u7528\u5168\u5C40\u914D\u7F6E" }) })
   ] });
 }
-function CollectModal({ settings, settingsReady, settingsError, defaults, defaultsReady, defaultsError, onClose, onOpenSettings, onStart }) {
-  const [provider, setProvider] = d2(settings?.provider === "fofa" ? "fofa" : "hunter");
-  const [providerTouched, setProviderTouched] = d2(false);
-  const [prompt, setPrompt] = d2("");
-  const [name, setName] = d2("");
-  const [workdir, setWorkdir] = d2("");
+function CollectModal({ draft, settings, settingsReady, settingsError, defaults, defaultsReady, defaultsError, onDraftChange, onClose, onOpenSettings, onStart }) {
+  const provider = draft.provider ?? (settings?.provider === "fofa" ? "fofa" : "hunter");
   const [saving, setSaving] = d2(false);
   const [error, setError] = d2();
   y2(() => {
-    if (!providerTouched && settings) setProvider(settings.provider === "fofa" ? "fofa" : "hunter");
-  }, [providerTouched, settings]);
+    if (draft.providerTouched || !settings) return;
+    const nextProvider = settings.provider === "fofa" ? "fofa" : "hunter";
+    if (draft.provider !== nextProvider) onDraftChange((current) => ({ ...current, provider: nextProvider }));
+  }, [draft.provider, draft.providerTouched, onDraftChange, settings]);
   const settingsUnavailable = !settingsReady || !settings;
-  const configurationIncomplete = !settings || !providerConfigured(settings, provider, prompt);
+  const configurationIncomplete = !settings || !providerConfigured(settings, provider, draft.prompt);
   const close = () => {
     if (!saving) onClose();
   };
@@ -1940,7 +2228,7 @@ function CollectModal({ settings, settingsReady, settingsError, defaults, defaul
     }
   };
   const start = async () => {
-    const normalizedPrompt = normalizeCollectorScope(prompt);
+    const normalizedPrompt = normalizeCollectorScope(draft.prompt);
     const scopeError = validateCollectorScope(provider, normalizedPrompt);
     if (scopeError) return setError(scopeError);
     if (settingsUnavailable) return setError(settingsError || "\u8D44\u4EA7\u53D1\u73B0\u8BBE\u7F6E\u5C1A\u672A\u8BFB\u53D6\u6210\u529F\u3002");
@@ -1949,7 +2237,7 @@ function CollectModal({ settings, settingsReady, settingsError, defaults, defaul
     setSaving(true);
     setError(void 0);
     try {
-      await onStart({ prompt: normalizedPrompt, name: name.trim() || void 0, provider, workdir: workdir.trim() || void 0 });
+      await onStart({ prompt: normalizedPrompt, name: draft.name.trim() || void 0, provider, workdir: draft.workdir.trim() || void 0 });
     } catch (reason) {
       setError(`\u542F\u52A8\u8D44\u4EA7\u6536\u96C6\u5931\u8D25\uFF1A${String(reason)}`);
     } finally {
@@ -1960,10 +2248,7 @@ function CollectModal({ settings, settingsReady, settingsError, defaults, defaul
     /* @__PURE__ */ u3(Button, { disabled: saving, onClick: close, children: "\u53D6\u6D88" }),
     /* @__PURE__ */ u3(Button, { className: "primary", loading: saving, disabled: settingsUnavailable || configurationIncomplete || !defaultsReady || !defaults, onClick: () => void start(), children: "\u542F\u52A8" })
   ] }), children: [
-    /* @__PURE__ */ u3(CollectFields, { provider, prompt, name, workdir, saving, onProvider: (value) => {
-      setProviderTouched(true);
-      setProvider(value);
-    }, onPrompt: setPrompt, onName: setName, onWorkdir: setWorkdir }),
+    /* @__PURE__ */ u3(CollectFields, { provider, prompt: draft.prompt, name: draft.name, workdir: draft.workdir, saving, onProvider: (value) => onDraftChange((current) => ({ ...current, provider: value, providerTouched: true })), onPrompt: (value) => onDraftChange((current) => ({ ...current, prompt: value })), onName: (value) => onDraftChange((current) => ({ ...current, name: value })), onWorkdir: (value) => onDraftChange((current) => ({ ...current, workdir: value })) }),
     /* @__PURE__ */ u3("p", { className: "ad-muted ad-form-note", children: [
       "\u8BBF\u95EE\u6A21\u5F0F\uFF1A",
       defaultsReady && defaults ? `\u7EE7\u627F\u6279\u91CF\u9ED8\u8BA4\uFF1A${approvalModeLabel(defaults.approval_mode)}` : defaultsError ? "\u4EFB\u52A1\u9ED8\u8BA4\u8BBE\u7F6E\u4E0D\u53EF\u7528" : "\u6B63\u5728\u8BFB\u53D6\u4EFB\u52A1\u9ED8\u8BA4\u8BBE\u7F6E\u2026"
@@ -2007,7 +2292,7 @@ function asExecutionLogPage(value, cursor) {
 function createRunApi(host) {
   return {
     async defaults() {
-      return asRecord(await host.request("xsec.asset-discovery.defaults.get", {}));
+      return asRecord(await host.request("host.workspace.session.get", {}));
     },
     async runs() {
       return asArray(await host.request("xsec.asset-discovery.runs.list", {}));
@@ -2025,8 +2310,8 @@ function createRunApi(host) {
       return asRecord(await host.request("xsec.asset-discovery.runs.execution.get", { runId }));
     },
     async logs(runId, cursor) {
-      return asExecutionLogPage(await host.request("xsec.asset-discovery.runs.logs.list", {
-        runId,
+      return asExecutionLogPage(await host.request("host.subagents.get", {
+        subagentId: runId,
         cursor,
         limit: 50
       }), cursor);
@@ -2037,44 +2322,52 @@ function createAssetApi(host) {
   return {
     async assets(filters) {
       const offset = (filters.page - 1) * filters.pageSize;
-      return asRecord(await host.request("xsec.asset-discovery.assets.list", {
-        runId: filters.runId,
-        provider: filters.provider,
-        query: filters.query,
-        importedOnly: filters.importedOnly,
-        offset,
-        limit: Math.min(filters.pageSize, ASSET_PAGE_LIMIT)
+      return asRecord(await host.request("host.project.assets.list", {
+        filter: {
+          runId: filters.runId,
+          provider: filters.provider,
+          query: filters.query,
+          importedOnly: filters.importedOnly,
+          offset,
+          limit: Math.min(filters.pageSize, ASSET_PAGE_LIMIT)
+        }
       }));
     },
     async projects() {
-      return asArray(await host.request("xsec.asset-discovery.projects.list", {}));
+      return asArray(await host.request("host.project.list", {}));
     },
     async importAssets(ids, projectId) {
       return asRecord(
-        await host.request("xsec.asset-discovery.assets.import", { ids, projectId })
+        await host.request("host.project.assets.import", {
+          projectId,
+          source: "asset-discovery",
+          assets: ids.map((id) => ({ id }))
+        })
       );
     },
     async deleteAssets(ids) {
-      return asRecord(await host.request("xsec.asset-discovery.assets.delete", { ids }));
+      return asRecord(await host.request("host.project.assets.delete", { ids }));
     }
   };
 }
 function createSettingsApi(host) {
   return {
     async settings() {
-      return asRecord(await host.request("xsec.asset-discovery.settings.get", {}));
+      const res = asRecord(await host.request("host.config.get", { key: "settings" }));
+      return res.value && typeof res.value === "object" && !Array.isArray(res.value) ? res.value : res;
     },
     async saveSettings(input) {
-      return asRecord(await host.request("xsec.asset-discovery.settings.set", input));
+      const res = asRecord(await host.request("host.config.set", { key: "settings", value: input }));
+      return res.value && typeof res.value === "object" && !Array.isArray(res.value) ? res.value : res;
     },
     async saveCredential(kind, value) {
-      return host.request("xsec.asset-discovery.credentials.set", { kind, value });
+      return host.request("host.secrets.set", { slot: `${kind}-api-key`, value });
     },
     async clearCredential(kind) {
-      return host.request("xsec.asset-discovery.credentials.clear", { kind });
+      return host.request("host.secrets.delete", { slot: `${kind}-api-key` });
     },
     async openSettings() {
-      return host.request("xsec.plugin.settings.open", {});
+      return host.request("host.workspace.tool.open", { toolId: "asset-discovery" });
     }
   };
 }
@@ -2087,15 +2380,6 @@ function createAssetDiscoveryApi(host) {
 }
 
 // frontend-src/settings.tsx
-function draftFrom(settings) {
-  return {
-    provider: settings.provider === "fofa" ? "fofa" : "hunter",
-    hunterApiBaseUrl: settings.hunterApiBaseUrl ?? "",
-    fofaApiBaseUrl: settings.fofaApiBaseUrl ?? "",
-    hunterSkillPath: settings.hunterSkillPath ?? "",
-    fofaSkillPath: settings.fofaSkillPath ?? ""
-  };
-}
 function normalizedDraft(draft) {
   return {
     provider: draft.provider,
@@ -2105,7 +2389,7 @@ function normalizedDraft(draft) {
     fofaSkillPath: draft.fofaSkillPath.trim()
   };
 }
-function useSettingsReader(api) {
+function useSettingsReader(api, initialRestoredDraft) {
   const [settings, setSettings] = d2();
   const [draft, setDraft] = d2();
   const [isSettingsReady, setSettingsReady] = d2(false);
@@ -2113,6 +2397,7 @@ function useSettingsReader(api) {
   const [error, setError] = d2();
   const [notice, setNotice] = d2();
   const requestGeneration = A2(0);
+  const pendingRestoredRef = A2(initialRestoredDraft);
   const load = q2(async (replaceDraft = true) => {
     const generation = ++requestGeneration.current;
     let settingsReady = false;
@@ -2122,7 +2407,9 @@ function useSettingsReader(api) {
       const next = await api.settings();
       if (generation !== requestGeneration.current) return false;
       setSettings(next);
-      setDraft((current) => replaceDraft || !current ? draftFrom(next) : current);
+      const pendingRestored = replaceDraft ? pendingRestoredRef.current : void 0;
+      if (replaceDraft) pendingRestoredRef.current = void 0;
+      setDraft((current) => pendingRestored ? mergeRestoredSettingsDraft(next, pendingRestored) : replaceDraft || !current ? settingsDraftFrom(next) : current);
       setError(void 0);
       settingsReady = true;
     } catch (reason) {
@@ -2142,9 +2429,61 @@ function useSettingsReader(api) {
   const update = (key, value) => {
     setDraft((current) => current ? { ...current, [key]: value } : current);
   };
-  return { settings, draft, isSettingsReady, loading, error, notice, load, update, setSettings, setDraft, setError, setNotice };
+  return {
+    settings,
+    draft,
+    isSettingsReady,
+    loading,
+    error,
+    notice,
+    pendingRestoredRef,
+    load,
+    update,
+    setSettings,
+    setDraft,
+    setError,
+    setNotice
+  };
 }
-function useSettingsSave({ api, draft, settingsReady, setSettings, setDraft, setError, setNotice }) {
+function computeSettingsSnapshot(settings, draft, pendingRestored) {
+  if (settings && draft) {
+    return isSettingsDraftDirty(settings, draft) ? createSettingsStateSnapshot(draft) : void 0;
+  }
+  if (pendingRestored) {
+    return { version: RECYCLE_STATE_VERSION, kind: "settings", draftFields: pendingRestored };
+  }
+  return void 0;
+}
+function useSettingsRecycleSync({ host, registerSerializer, settings, draft, pendingRestoredRef, hadRawState }) {
+  const snapshot = computeSettingsSnapshot(settings, draft, pendingRestoredRef.current);
+  const snapshotRef = A2(snapshot);
+  snapshotRef.current = snapshot;
+  const lastSentRef = A2(hadRawState ? "__initial__" : void 0);
+  _2(() => {
+    if (!registerSerializer) return;
+    return registerSerializer(() => snapshotRef.current);
+  }, [registerSerializer]);
+  y2(() => {
+    if (!settings || !draft) return;
+    if (snapshot) {
+      const serialized = JSON.stringify(snapshot);
+      if (lastSentRef.current === serialized) return;
+      lastSentRef.current = serialized;
+      writeHostState(host, snapshot, { dirty: true });
+      return;
+    }
+    if (lastSentRef.current !== void 0) {
+      lastSentRef.current = void 0;
+      writeHostState(host, void 0, { dirty: false });
+    }
+  }, [draft, host, settings, snapshot]);
+  return q2(() => {
+    snapshotRef.current = void 0;
+    lastSentRef.current = void 0;
+    writeHostState(host, void 0, { dirty: false });
+  }, [host]);
+}
+function useSettingsSave({ api, draft, settingsReady, setSettings, setDraft, setError, setNotice, onSaved }) {
   const [saving, setSaving] = d2(false);
   const save = async () => {
     if (!settingsReady || !draft) return;
@@ -2154,7 +2493,8 @@ function useSettingsSave({ api, draft, settingsReady, setSettings, setDraft, set
     try {
       const next = await api.saveSettings(normalizedDraft(draft));
       setSettings(next);
-      setDraft(draftFrom(next));
+      setDraft(settingsDraftFrom(next));
+      onSaved();
       setNotice("\u8BBE\u7F6E\u5DF2\u4FDD\u5B58\uFF1B\u65B0\u7684\u6536\u96C6\u4EFB\u52A1\u5C06\u4F7F\u7528\u8FD9\u4E9B\u9ED8\u8BA4\u503C\u3002");
     } catch (reason) {
       setError(`\u4FDD\u5B58\u8D44\u4EA7\u53D1\u73B0\u8BBE\u7F6E\u5931\u8D25\uFF1A${String(reason)}`);
@@ -2234,9 +2574,22 @@ function CredentialFields({ settings, credentials, disabled, onChange, onSave, o
     /* @__PURE__ */ u3(Credential, { name: "\u5929\u773C\u67E5 API \u5BC6\u94A5", kind: "tianyan", value: credentials.tianyan, isConfigured: settings.tianyanApiKeyConfigured, disabled, onChange: (value) => onChange("tianyan", value), onSave, onClear })
   ] });
 }
-function SettingsPage({ api }) {
-  const reader = useSettingsReader(api);
-  const settingsSave = useSettingsSave({ api, draft: reader.draft, settingsReady: reader.isSettingsReady, setSettings: reader.setSettings, setDraft: reader.setDraft, setError: reader.setError, setNotice: reader.setNotice });
+function SettingsPage({ api, host, registerSerializer }) {
+  const initialRef = A2();
+  if (!initialRef.current) {
+    const raw = readHostState(host);
+    initialRef.current = { restored: restoreSettingsState(raw), hadRawState: raw !== void 0 };
+  }
+  const reader = useSettingsReader(api, initialRef.current.restored?.draftFields);
+  const clearPersistedState = useSettingsRecycleSync({
+    host,
+    registerSerializer,
+    settings: reader.settings,
+    draft: reader.draft,
+    pendingRestoredRef: reader.pendingRestoredRef,
+    hadRawState: initialRef.current.hadRawState
+  });
+  const settingsSave = useSettingsSave({ api, draft: reader.draft, settingsReady: reader.isSettingsReady, setSettings: reader.setSettings, setDraft: reader.setDraft, setError: reader.setError, setNotice: reader.setNotice, onSaved: clearPersistedState });
   const credentials = useCredentials({ api, refresh: async () => {
     await reader.load(false);
   }, settingsReady: reader.isSettingsReady, setError: reader.setError, setNotice: reader.setNotice });
@@ -2533,10 +2886,12 @@ button, input, select, textarea { font:inherit; }
 `;
 
 // frontend-src/index.tsx
-function page(host) {
+function page(host, registerSerializer) {
   const api = createAssetDiscoveryApi(host);
-  if (host.context?.kind === "settings-page") return /* @__PURE__ */ u3(SettingsPage, { api });
-  return /* @__PURE__ */ u3(AssetDiscoveryApp, { api, host });
+  if (host.context?.kind === "settings-page") {
+    return /* @__PURE__ */ u3(SettingsPage, { api, host, registerSerializer });
+  }
+  return /* @__PURE__ */ u3(AssetDiscoveryApp, { api, host, registerSerializer });
 }
 function pageKind(host) {
   return typeof host.context?.kind === "string" ? host.context.kind : "asset-discovery";
@@ -2544,12 +2899,19 @@ function pageKind(host) {
 export function activate(host) {
   let element;
   let revision = 0;
+  let currentSerializer;
+  const registerSerializer = (serializer) => {
+    currentSerializer = serializer;
+    return () => {
+      if (currentSerializer === serializer) currentSerializer = void 0;
+    };
+  };
   console.debug("asset-discovery.frontend.activate", { page: pageKind(host) });
   const renderPage = () => {
     if (!element) return;
     G(/* @__PURE__ */ u3(k, { children: [
       /* @__PURE__ */ u3("style", { children: styles }),
-      /* @__PURE__ */ u3(PluginTheme, { host, children: /* @__PURE__ */ u3("div", { children: page(host) }, revision) })
+      /* @__PURE__ */ u3(PluginTheme, { host, children: /* @__PURE__ */ u3("div", { children: page(host, registerSerializer) }, revision) })
     ] }), element);
   };
   return {
@@ -2564,8 +2926,12 @@ export function activate(host) {
       console.debug("asset-discovery.frontend.update", { page: pageKind(host), revision });
       renderPage();
     },
+    serializeState() {
+      return currentSerializer ? currentSerializer() : void 0;
+    },
     dispose() {
       console.debug("asset-discovery.frontend.dispose", { page: pageKind(host) });
+      currentSerializer = void 0;
       if (element) G(null, element);
       element = void 0;
     }
