@@ -32,30 +32,33 @@ async function manifest(pluginId) {
 test("attack-path frontend exposes the reviewed attack-path and subagent contract", { skip: awaitingPublication }, async () => {
   const { module, source } = await loadFrontend("com.xsec.attack-path");
   const attackPath = await manifest("com.xsec.attack-path");
-  const methods = attackPath.extensions["com.xsec.desktop"].frontendApi.methods;
+  const desktop = attackPath.extensions["com.xsec.desktop"];
+  const methods = desktop.frontendApi.methods;
+  const isV2 = desktop.engines.pluginApi === "^2.0.0";
   assert.equal(typeof module.activate, "function");
   // The 2.1.0 snapshot exposes layoutTreeNodes and graphModel; 2.2.4 replaced them with the exported layoutGraph and buildGraph.
   const usesLegacyLayoutNames = attackPath.version === "2.1.0";
   assert.match(source, usesLegacyLayoutNames ? /function layoutTreeNodes\(/ : /(?:export\s+)?function layoutGraph\(/);
   assert.match(source, usesLegacyLayoutNames ? /function graphModel\(/ : /(?:export\s+)?function buildGraph\(/);
   assert.match(source, /xsec\.attack-path\.tree\.list/);
-  assert.match(source, /xsec\.attack-path\.subagents\.list/);
-  assert.match(source, /xsec\.workspace\.tool\.open/);
+  assert.match(source, isV2 ? /host\.subagents\.list/ : /xsec\.attack-path\.subagents\.list/);
+  assert.match(source, isV2 ? /host\.workspace\.tool\.open/ : /xsec\.workspace\.tool\.open/);
   assert.match(source, /(?:SUBAGENT_PLUGIN_ID\s*=\s*|pluginId:\s*)"com\.xsec\.workspace\.sub-agent"/);
   assert.match(source, /(?:SUBAGENT_DETAIL_TOOL_ID\s*=\s*|toolId:\s*)"subagent-detail"/);
-  assert.equal(
-    Boolean(methods["xsec.attack-path.operations.list"]),
-    Boolean(methods["xsec.attack-path.operations.resume"]),
-  );
-  if (methods["xsec.attack-path.operations.list"]) {
-    assert.match(source, /xsec\.attack-path\.operations\.list/);
-    assert.match(source, /xsec\.attack-path\.operations\.resume/);
+  const opsListMethod = isV2 ? "host.batch.status" : "xsec.attack-path.operations.list";
+  const opsResumeMethod = isV2 ? "host.batch.advance" : "xsec.attack-path.operations.resume";
+  assert.equal(Boolean(methods[opsListMethod]), Boolean(methods[opsResumeMethod]));
+  if (methods[opsListMethod]) {
+    assert.match(source, isV2 ? /host\.batch\.status/ : /xsec\.attack-path\.operations\.list/);
+    assert.match(source, isV2 ? /host\.batch\.advance/ : /xsec\.attack-path\.operations\.resume/);
   }
   assert.doesNotMatch(source, /compatibility bridge|兼容渲染器/);
 });
 
 test("subagent frontend owns observer ordering and duration formatting", { skip: awaitingPublication }, async () => {
   const { module, source } = await loadFrontend("com.xsec.workspace.sub-agent");
+  const subagent = await manifest("com.xsec.workspace.sub-agent");
+  const isV2 = subagent.extensions["com.xsec.desktop"].engines.pluginApi === "^2.0.0";
   const sorted = module.sortObservers([
     { id: "done", status: "done", updated_at: 3 },
     { id: "running", status: "running", updated_at: 1 },
@@ -66,7 +69,7 @@ test("subagent frontend owns observer ordering and duration formatting", { skip:
   assert.equal(module.formatDuration(1_000, 1_125), "2 分 5 秒");
   assert.equal(module.isTerminalStatus("dispatched"), false);
   assert.equal(module.isTerminalStatus("done"), true);
-  assert.match(source, /xsec\.subagents\.get/);
+  assert.match(source, isV2 ? /host\.subagents\.get/ : /xsec\.subagents\.get/);
   assert.doesNotMatch(source, /compatibility bridge|兼容渲染器/);
 });
 
@@ -77,14 +80,18 @@ test("retained manifests express the attack-path to subagent plugin relationship
   const subagentExtension = subagent.extensions["com.xsec.desktop"];
 
   const expectedSubagentRange = attackPath.version === "2.0.5" ? "^1.2.3" : "^2.0.0";
+  const attackIsV2 = attackExtension.engines.pluginApi === "^2.0.0";
+  const subagentIsV2 = subagentExtension.engines.pluginApi === "^2.0.0";
+  const attackOpenMethod = attackIsV2 ? "host.workspace.tool.open" : "xsec.workspace.tool.open";
+  const subagentOpenMethod = subagentIsV2 ? "host.workspace.tool.open" : "xsec.workspace.tool.open";
   assert.equal(attackExtension.dependencies.required["com.xsec.workspace.sub-agent"], expectedSubagentRange);
-  assert.equal(attackExtension.engines.pluginApi, "^1.3.0");
-  assert.equal(subagentExtension.engines.pluginApi, "^1.3.0");
+  assert.ok(["^1.3.0", "^2.0.0"].includes(attackExtension.engines.pluginApi));
+  assert.ok(["^1.3.0", "^2.0.0"].includes(subagentExtension.engines.pluginApi));
   assert.ok(attackExtension.permissions["workspace.tool.open"]);
-  assert.equal(attackExtension.frontendApi.methods["xsec.workspace.tool.open"].capability, "workspace.tool.open");
-  assert.equal(attackExtension.frontendApi.methods["xsec.workspace.tool.open"].binding, "context");
+  assert.equal(attackExtension.frontendApi.methods[attackOpenMethod].capability, "workspace.tool.open");
+  assert.equal(attackExtension.frontendApi.methods[attackOpenMethod].binding, "context");
   assert.ok(subagentExtension.permissions["workspace.tool.open"]);
-  assert.equal(subagentExtension.frontendApi.methods["xsec.workspace.tool.open"].capability, "workspace.tool.open");
+  assert.equal(subagentExtension.frontendApi.methods[subagentOpenMethod].capability, "workspace.tool.open");
   assert.equal(subagentExtension.contributes.workspaceTools["sub-agent"].launchable, false);
   assert.equal(subagentExtension.contributes.workspaceTools["subagent-detail"].launchable, false);
 });

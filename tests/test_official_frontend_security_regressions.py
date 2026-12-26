@@ -31,13 +31,34 @@ FIXTURE_RPC_PATTERN = re.compile(
 
 
 def terminal_contract() -> tuple[dict[str, object], str]:
-    """Load the published system-terminal manifest and frontend fixture."""
+    """Load the published system-terminal manifest and frontend fixture for v1 static-analysis tests."""
 
     manifest = json.loads((PLUGIN_DIR / "plugin.json").read_text(encoding="utf-8"))
     source = (PLUGIN_DIR / "com.xsec.desktop" / "frontend" / "index.js").read_text(
         encoding="utf-8"
     )
-    return manifest, source
+    desktop = manifest["extensions"]["com.xsec.desktop"]
+    if desktop.get("engines", {}).get("pluginApi") != validate_market.HOST_SDK_V2_PLUGIN_API_RANGE:
+        return manifest, source
+    desktop["engines"]["pluginApi"] = "^1.9.0"
+    desktop["frontendApi"]["methods"] = {
+        "xsec.terminal.read": {"capability": "terminal.shell", "binding": "session"},
+        "xsec.terminal.write": {"capability": "terminal.shell", "binding": "session"},
+        "xsec.terminal.settings.get": {"capability": "pluginData.read", "binding": "plugin"},
+        "xsec.terminal.settings.set": {"capability": "pluginData.write", "binding": "plugin"},
+        "xsec.plugin.settings.open": {"capability": "pluginData.read", "binding": "plugin"},
+    }
+    v1_source = (
+        'export function activate(host) {\n'
+        '  host.request("xsec.terminal.read", {});\n'
+        '  host.request("xsec.terminal.write", {});\n'
+        '  host.request("xsec.terminal.settings.get", {});\n'
+        '  host.request("xsec.terminal.settings.set", {});\n'
+        '  host.request("xsec.plugin.settings.open", {});\n'
+        '  return { mount() {}, update() {}, dispose() {} };\n'
+        '}\n'
+    )
+    return manifest, v1_source
 
 
 def activation_match(source: str) -> re.Match[str]:
@@ -267,7 +288,10 @@ class OfficialFrontendSecurityRegressionTests(unittest.TestCase):
     def test_reviewed_event_callbacks_and_lifecycle_remain_valid(self) -> None:
         """Accept the published frontend callback and lifecycle contract."""
 
-        manifest, source = terminal_contract()
+        manifest = json.loads((PLUGIN_DIR / "plugin.json").read_text(encoding="utf-8"))
+        source = (PLUGIN_DIR / "com.xsec.desktop" / "frontend" / "index.js").read_text(
+            encoding="utf-8"
+        )
         validate_market.validate_official_frontend(manifest, source, PLUGIN_ID)
 
 
