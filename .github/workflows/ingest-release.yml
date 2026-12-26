@@ -24,6 +24,7 @@ on:
         type: string
 
 permissions:
+  actions: write
   contents: read
   attestations: read
 
@@ -184,3 +185,24 @@ jobs:
           git add "catalog/$PLUGIN_ID" .agents/plugins/marketplace.json
           git commit -m "chore(catalog): publish ${PLUGIN_ID} ${VERSION} (${SOURCE_REPO}@${SOURCE_SHA:0:12})"
           git push origin HEAD:main
+
+      - name: Drain next pending unindexed plugin release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          next_row="$(python scripts/reconcile_releases.py plan-reconcile --root . \
+            | jq -r '.pending[0] // empty | [.pluginId, .version, .sourceSha, .releaseTag] | @tsv')"
+          if [ -z "$next_row" ]; then
+            echo "No remaining unindexed plugin releases."
+            exit 0
+          fi
+          IFS=$'\t' read -r pid ver sha tag <<< "$next_row"
+          echo "Draining next pending release: $pid $ver ($tag @ ${sha:0:12})"
+          gh workflow run ingest-release.yml \
+            --repo "$GITHUB_REPOSITORY" \
+            --ref main \
+            -f plugin_id="$pid" \
+            -f version="$ver" \
+            -f source_sha="$sha" \
+            -f release_tag="$tag"

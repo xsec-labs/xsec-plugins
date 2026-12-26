@@ -132,10 +132,7 @@ jobs:
             CGO_ENABLED=0 GOOS="$GO_OS" GOARCH="$GO_ARCH" go build -trimpath -o "$out_dir/browser-mcp" ./cmd/browser-mcp
           )
           chmod 0755 "$out_dir/browser-mcp"
-          pnpm install --frozen-lockfile
-          deploy_dir="$RUNNER_TEMP/browser-runtime-deploy"
-          rm -rf "$deploy_dir"
-          pnpm deploy --prod --legacy "$deploy_dir"
+          pnpm install --frozen-lockfile --prod
           runtime_root="$out_dir/browser-runtime"
           mkdir -p "$runtime_root/node/$RUNTIME_PLATFORM" "$runtime_root/bridge"
           python .xsec-factory-tools/scripts/browser_node_runtime.py \
@@ -143,7 +140,7 @@ jobs:
             --output "$runtime_root/node/$RUNTIME_PLATFORM/$NODE_BIN"
           printf '%s\n' 'v22.23.2' > "$runtime_root/node-version.txt"
           python .xsec-factory-tools/scripts/prepare_browser_runtime.py \
-            --source-node-modules "$deploy_dir/node_modules" \
+            --source-node-modules node_modules \
             --destination-node-modules "$runtime_root/node_modules"
           cp sidecar/internal/browser/bridge/*.mjs "$runtime_root/bridge/"
           cp sidecar/internal/infrabrowser/cloak_launch.mjs "$runtime_root/bridge/"

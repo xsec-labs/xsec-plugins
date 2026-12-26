@@ -46,14 +46,17 @@ jobs:
           fi
           plan="$(python scripts/reconcile_releases.py "${args[@]}")"
           printf '%s\n' "$plan"
-          while IFS=$'\t' read -r pid ver sha tag; do
-            [ -n "$pid" ] || continue
-            echo "Dispatching ingest-release.yml for $pid $ver ($tag @ ${sha:0:12})"
-            gh workflow run ingest-release.yml \
-              --repo "$GITHUB_REPOSITORY" \
-              --ref main \
-              -f plugin_id="$pid" \
-              -f version="$ver" \
-              -f source_sha="$sha" \
-              -f release_tag="$tag"
-          done < <(printf '%s' "$plan" | jq -r '.pending[] | [.pluginId, .version, .sourceSha, .releaseTag] | @tsv')
+          next_row="$(printf '%s' "$plan" | jq -r '.pending[0] // empty | [.pluginId, .version, .sourceSha, .releaseTag] | @tsv')"
+          if [ -z "$next_row" ]; then
+            echo "All active plugin releases are indexed."
+            exit 0
+          fi
+          IFS=$'\t' read -r pid ver sha tag <<< "$next_row"
+          echo "Dispatching ingest-release.yml for $pid $ver ($tag @ ${sha:0:12})"
+          gh workflow run ingest-release.yml \
+            --repo "$GITHUB_REPOSITORY" \
+            --ref main \
+            -f plugin_id="$pid" \
+            -f version="$ver" \
+            -f source_sha="$sha" \
+            -f release_tag="$tag"
