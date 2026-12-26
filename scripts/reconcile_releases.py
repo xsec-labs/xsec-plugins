@@ -145,13 +145,17 @@ def main() -> None:
     check_cmd = subparsers.add_parser("check-version")
     check_cmd.add_argument("--plugin-id", required=True)
     check_cmd.add_argument("--version", required=True)
+    check_cmd.add_argument("--catalog-root", type=Path)
     check_cmd.add_argument("--releases-url")
     reconcile_cmd = subparsers.add_parser("plan-reconcile")
     reconcile_cmd.add_argument("--root", type=Path, default=Path("."))
     reconcile_cmd.add_argument("--plugin-id")
     args = parser.parse_args()
     if args.command == "check-version":
-        published = fetch_published_versions(plugin_id=args.plugin_id, releases_url=args.releases_url)
+        if args.catalog_root is not None:
+            published = _local_published_versions(args.catalog_root, plugin_id=validate_plugin_id(args.plugin_id))
+        else:
+            published = fetch_published_versions(plugin_id=args.plugin_id, releases_url=args.releases_url)
         print(json.dumps(check_version_against_published(
             plugin_id=args.plugin_id,
             candidate_version=args.version,

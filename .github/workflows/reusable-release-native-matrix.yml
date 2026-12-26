@@ -34,7 +34,9 @@ jobs:
           repository: xsec-labs/xsec-plugins
           ref: main
           path: .xsec-factory-tools
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            catalog
           fetch-depth: 1
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -53,7 +55,7 @@ jobs:
           esac
           version="$(jq -er '.version' plugin.json)"
           decision="$(python .xsec-factory-tools/scripts/reconcile_releases.py check-version \
-            --plugin-id "$PLUGIN_ID" --version "$version")"
+            --catalog-root .xsec-factory-tools --plugin-id "$PLUGIN_ID" --version "$version")"
           action="$(printf '%s' "$decision" | jq -er '.action')"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "should_publish=$([ "$action" = "publish" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
