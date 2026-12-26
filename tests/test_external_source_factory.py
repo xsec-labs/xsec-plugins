@@ -1591,7 +1591,13 @@ class ExternalSourceFactoryTests(unittest.TestCase):
         self.assertNotIn("http://github.com", workflow)
         self.assertNotIn("fetch --no-tags origin", workflow)
         self.assertNotIn("ls-remote origin", workflow)
-        self.assertLess(workflow.index("unset SOURCE_TOKEN"), workflow.index('fetch --no-tags "$source_git_url"'))
+        self.assertNotIn("XSEC_MARKETPLACE_SOURCE_APP_ID", workflow)
+        self.assertNotIn("XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY", workflow)
+        self.assertNotIn("SOURCE_TOKEN", workflow)
+        self.assertLess(
+            workflow.index("-c http.https://github.com/.extraheader="),
+            workflow.index('fetch --no-tags "$source_git_url"'),
+        )
 
     def test_tampered_provenance_is_rejected_before_signing(self) -> None:
         with tempfile.TemporaryDirectory(prefix="xsec-external-provenance-") as directory:

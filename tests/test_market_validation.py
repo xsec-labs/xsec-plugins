@@ -2706,10 +2706,10 @@ export function renderPlaceholder() {}
             resolver.index('echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"'),
         )
         sidecar_job = workflow.split("  build-native-sidecars:\n", 1)[1].split("  sign-and-publish:\n", 1)[0]
-        # The source is the plugin repository at the pinned revision, read with
-        # the read-only Marketplace Source App token.
+        # The source is the public plugin repository at the pinned revision,
+        # checked out with the workflow's built-in github.token.
         self.assertIn("repository: xsec-labs/xsec-plugin-jwt-analysis", sidecar_job)
-        self.assertIn("repositories: xsec-plugin-jwt-analysis", sidecar_job)
+        self.assertNotIn("XSEC_MARKETPLACE_SOURCE_APP", sidecar_job)
         self.assertIn("ref: ${{ needs.resolve-jwt-analysis-source.outputs.source_sha }}", sidecar_job)
         self.assertIn("EXPECTED_SOURCE_SHA: ${{ needs.resolve-jwt-analysis-source.outputs.source_sha }}", sidecar_job)
         # The build follows the plugin's own build-sidecar workflow: hashed

@@ -87,30 +87,25 @@ class ReleaseLifecycleDocumentationTests(unittest.TestCase):
         self.assertIn("Refuse to sign while this plugin has a generated Factory PR awaiting final merge", publisher)
         self.assertNotIn("github.event.head_commit.message", publisher)
 
-    def test_final_merge_source_proofs_use_the_separate_reader_app(self) -> None:
+    def test_final_merge_source_proofs_use_unauthenticated_public_https(self) -> None:
         final_merge = FINAL_MERGE_WORKFLOW.read_text(encoding="utf-8")
         untrusted_pr_gate = MERGE_GUARD_WORKFLOW.read_text(encoding="utf-8")
-        header = (
+        cleared_header = (
             '-c http.https://github.com/.extraheader= \\\n'
-            '              -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $token_header"'
+            '              ls-remote "https://github.com/${repository}.git"'
         )
 
-        self.assertIn("XSEC_MARKETPLACE_SOURCE_APP_ID", final_merge)
-        self.assertIn("XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY", final_merge)
-        self.assertIn("Create a narrowly scoped read-only Source App token", final_merge)
-        self.assertIn("permission-contents: read", final_merge)
+        self.assertNotIn("XSEC_MARKETPLACE_SOURCE_APP_ID", final_merge)
+        self.assertNotIn("XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY", final_merge)
+        self.assertNotIn("Create a narrowly scoped read-only Source App token", final_merge)
+        self.assertNotIn("SOURCE_TOKEN", final_merge)
         self.assertIn("GIT_TERMINAL_PROMPT=0", final_merge)
-        self.assertIn(header, final_merge)
-        self.assertIn('http.https://github.com/.extraheader=AUTHORIZATION: basic $token_header', final_merge)
-        self.assertEqual(final_merge.count(header), 3)
-        self.assertIn("SOURCE_TOKEN: ${{ steps.source-token.outputs.token }}", final_merge)
-        # A pull_request runner executes the candidate workflow definition,
-        # so it must not receive the protected Source App key. It can report
-        # an authenticated public head early, but private access is deferred
-        # to the production-gated final workflow above.
+        self.assertIn(cleared_header, final_merge)
+        self.assertEqual(final_merge.count(cleared_header), 3)
+        self.assertNotIn("XSEC_MARKETPLACE_SOURCE_APP_ID", untrusted_pr_gate)
         self.assertNotIn("XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY", untrusted_pr_gate)
-        self.assertIn("defer private-source proof to the final gate", untrusted_pr_gate)
-        self.assertIn(')" || actual_sha=""', untrusted_pr_gate)
+        self.assertIn("GIT_TERMINAL_PROMPT=0", untrusted_pr_gate)
+        self.assertIn(cleared_header, untrusted_pr_gate)
 
     def test_final_merge_gate_is_trusted_revalidating_and_does_not_deadlock_normal_prs(self) -> None:
         arm = ARM_FINAL_GATE_WORKFLOW.read_text(encoding="utf-8")
@@ -148,10 +143,8 @@ class ReleaseLifecycleDocumentationTests(unittest.TestCase):
         self.assertIn("validate --baseline-root .", final_merge)
         self.assertIn("factory-publication-sources.json", final_merge)
         self.assertIn("-f sha=\"$HEAD_SHA\"", final_merge)
-        self.assertIn("XSEC_MARKETPLACE_SOURCE_APP_ID", final_merge)
-        self.assertIn("XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY", final_merge)
-        self.assertIn("Create a narrowly scoped read-only Source App token", final_merge)
-        self.assertIn("permission-contents: read", final_merge)
+        self.assertNotIn("XSEC_MARKETPLACE_SOURCE_APP_ID", final_merge)
+        self.assertNotIn("XSEC_MARKETPLACE_SOURCE_APP_PRIVATE_KEY", final_merge)
         self.assertNotIn("state=success -f context=factory-final-merge-gate", final_merge)
         self.assertNotIn("trap ", final_merge)
         self.assertIn("The arm workflow owns factory-final-merge-gate", final_merge)

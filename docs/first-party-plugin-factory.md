@@ -38,9 +38,9 @@ Registry 为准，不能把所有第一方包概括为默认安装。两类插�
 已禁用的历史记录可保留旧 `plugins/<id>` 路径。后续发布按当前 Registry 读取，历史
 provenance 中的路径和 source SHA 保持原字节。
 
-Source App 只获得本次候选涉及仓库的 Contents read 权限。Factory 固定 GitHub 来源，
-核对真实远程分支头和精确 SHA，并禁用 Git hook、URL 重写与任意源码执行。
-私有源码的读取凭据不能进入快照、日志、插件包或 Desktop。
+所有已注册插件仓库均为公开仓库。Factory 固定 GitHub HTTPS 来源读取源码与远端分支头，
+核对真实远程分支头和精确 SHA，不持久化凭据，并禁用 Git hook、URL 重写与任意源码执行。
+任何运行时令牌均不得进入快照、日志、插件包或 Desktop。
 
 快照校验拒绝路径逃逸、符号链接、无效 manifest、缺失 entrypoint 和不兼容平台文件。
 原生 MCP 的构建输入、Rust target、binary digest 与 artifact digest 必须能对应到固定
