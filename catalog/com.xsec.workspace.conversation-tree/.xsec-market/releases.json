@@ -65,11 +65,27 @@
           "sha256": "364ce37dbb9f4767ba6ba3caba5f24a71558f03e84935abc174eb932ead6fc6d"
         }
       ]
+    },
+    {
+      "releaseId": "sha256-784ef0e5166616ed79ee6a1e8345ed0c584b4c32060ad099a2df3d8a0735f81f",
+      "version": "2.2.0",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^2.0.0"
+      },
+      "artifacts": [
+        {
+          "os": "any",
+          "arch": "any",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.conversation-tree-v2.2.0/com.xsec.workspace.conversation-tree-2.2.0-sha256-ddcfe18984af738d.xsec-plugin",
+          "sha256": "ddcfe18984af738d873afd21ebdb18d7e12767c652a86912607e646f0892dc8d"
+        }
+      ]
     }
   ],
   "channels": {
     "beta": {
-      "releaseId": "sha256-075737fdab7f1823cffff1020e9cb8ac823391e8878f53bc08b80aecda03ed08"
+      "releaseId": "sha256-784ef0e5166616ed79ee6a1e8345ed0c584b4c32060ad099a2df3d8a0735f81f"
     },
     "stable": null
   }
