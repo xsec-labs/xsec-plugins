@@ -46,6 +46,21 @@
         "url": "artifacts/com.xsec.attack-path-2.2.4-sha256-2f12ce096e9a9cd1-macos-aarch64.xsec-plugin"
       },
       "publisher": "github-actions[bot]"
+    },
+    {
+      "channel": "beta",
+      "releaseId": "sha256-7b9c84b0f20897fbe36f6e3c86c2896bb81fe391515f7641e94d3e677e17b467",
+      "source": {
+        "repository": "xsec-labs/xsec-plugin-attack-path",
+        "path": ".",
+        "ref": "refs/heads/main",
+        "sha": "42cbc22ed7c739de11a482371344a32d718ef804"
+      },
+      "artifact": {
+        "sha256": "e7842023c177170c29b195b021c86a3392718c3f28c1c1d36479c7e0395cfab8",
+        "url": "artifacts/com.xsec.attack-path-2.3.0-sha256-e7842023c177170c-macos-aarch64.xsec-plugin"
+      },
+      "publisher": "github-actions[bot]"
     }
   ]
 }
