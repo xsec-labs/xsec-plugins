@@ -163,14 +163,34 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "$CENTER_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Center release $CENTER_TAG already exists; refusing to overwrite immutable assets." >&2
-            exit 1
+            echo "Center release $CENTER_TAG already exists; verifying exact asset SHA-256 parity..."
+            remote_assets="$(gh release view "$CENTER_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets)"
+            python - "$RUNNER_TEMP/ingest-bundle" "$remote_assets" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+
+          bundle_dir = Path(sys.argv[1])
+          remote = json.loads(sys.argv[2])
+          if remote.get("isDraft"):
+              raise SystemExit("existing center release is a draft")
+          remote_digests = {a["name"]: a.get("digest") for a in remote.get("assets", [])}
+          local_files = sorted(bundle_dir.glob("*.xsec-plugin"))
+          if len(remote_digests) != len(local_files):
+              raise SystemExit(f"asset count mismatch: remote={len(remote_digests)} local={len(local_files)}")
+          for f in local_files:
+              expected = "sha256:" + hashlib.sha256(f.read_bytes()).hexdigest()
+              actual = remote_digests.get(f.name)
+              if actual != expected:
+                  raise SystemExit(f"immutable asset mismatch for {f.name}: remote={actual} expected={expected}")
+          print("Verified byte-identical immutable assets on existing center release.")
+          PY
+          else
+            gh release create "$CENTER_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$PLUGIN_ID v$VERSION" \
+              --notes "Verified official marketplace mirror of ${SOURCE_REPO}@${SOURCE_SHA} (${RELEASE_ID})." \
+              "$RUNNER_TEMP"/ingest-bundle/*.xsec-plugin
           fi
-          gh release create "$CENTER_TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "$PLUGIN_ID v$VERSION" \
-            --notes "Verified official marketplace mirror of ${SOURCE_REPO}@${SOURCE_SHA} (${RELEASE_ID})." \
-            "$RUNNER_TEMP"/ingest-bundle/*.xsec-plugin
 
       - name: Commit and push updated catalog index to main
         env:
@@ -184,6 +204,9 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "catalog/$PLUGIN_ID" .agents/plugins/marketplace.json
           git commit -m "chore(catalog): publish ${PLUGIN_ID} ${VERSION} (${SOURCE_REPO}@${SOURCE_SHA:0:12})"
+          git fetch origin main --depth=10
+          git rebase origin/main
+          python scripts/validate_catalog.py --root .
           git push origin HEAD:main
 
       - name: Drain next pending unindexed plugin release
