@@ -65,11 +65,27 @@
           "sha256": "30ded9a4c3a86041949070d1ebc82ea2cddaddfda42999a6a66c3dd11d01e5a9"
         }
       ]
+    },
+    {
+      "releaseId": "sha256-7e20290ba31171f8368f6ff87b6ac4d506e4e9ea69a5b2a3ac0e878acd5c4284",
+      "version": "2.2.4",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^2.0.0"
+      },
+      "artifacts": [
+        {
+          "os": "any",
+          "arch": "any",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.traffic-v2.2.4/com.xsec.workspace.traffic-2.2.4-sha256-70ab4a9e7ae7c94f.xsec-plugin",
+          "sha256": "70ab4a9e7ae7c94ff932ced8e8b386d8fc7f7b73d2215ded61e4a7fed2124dcc"
+        }
+      ]
     }
   ],
   "channels": {
     "beta": {
-      "releaseId": "sha256-1b4993e1b27e20bc9e88015b7a095c92fce48b6d83781d541122e8e644c62bb7"
+      "releaseId": "sha256-7e20290ba31171f8368f6ff87b6ac4d506e4e9ea69a5b2a3ac0e878acd5c4284"
     },
     "stable": null
   }
