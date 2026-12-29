@@ -81,11 +81,66 @@
           "sha256": "70ab4a9e7ae7c94ff932ced8e8b386d8fc7f7b73d2215ded61e4a7fed2124dcc"
         }
       ]
+    },
+    {
+      "releaseId": "sha256-4febfd0de7144ff327639e40f281d83aab12e5403a94683a281a8b9b366f22f9",
+      "version": "2.4.0",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^2.0.0"
+      },
+      "artifacts": [
+        {
+          "os": "macos",
+          "arch": "aarch64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.traffic-v2.4.0/com.xsec.workspace.traffic-2.4.0-sha256-c8e5ae56b3a0985b-macos-aarch64.xsec-plugin",
+          "sha256": "c8e5ae56b3a0985b379f2428bffba4c9e2b22f95993406643ddd06c444775f41"
+        },
+        {
+          "os": "linux",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.traffic-v2.4.0/com.xsec.workspace.traffic-2.4.0-sha256-980afd4d2f2a8b5b-linux-x86_64.xsec-plugin",
+          "sha256": "980afd4d2f2a8b5bc59ca5675b024981f356e6e9f4bdde4191f5d1dba9a70e2b"
+        },
+        {
+          "os": "windows",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.traffic-v2.4.0/com.xsec.workspace.traffic-2.4.0-sha256-d4981422ead0ad83-windows-x86_64.xsec-plugin",
+          "sha256": "d4981422ead0ad83253459db8705afc6a6fea8df713e2ed46925de9df137b12c"
+        }
+      ],
+      "nativeSidecarProvenance": {
+        "source": {
+          "repository": "xsec-labs/xsec-plugin-traffic",
+          "revision": "985f434b75a29b2dcb5bfba1d954e9c80ef012c0"
+        },
+        "targetMatrixVersion": 3,
+        "targets": [
+          {
+            "rustTarget": "aarch64-apple-darwin",
+            "os": "macos",
+            "arch": "aarch64",
+            "sha256": "7e60a15938d745e6c9f3892b30df5041178ac7cb55a4044b9ba8a3a516f4baae"
+          },
+          {
+            "rustTarget": "x86_64-unknown-linux-gnu",
+            "os": "linux",
+            "arch": "x86_64",
+            "sha256": "9268d2a440a39d79851c95320e7c08d159c197ada3af87db82f9f1193f6a152e"
+          },
+          {
+            "rustTarget": "x86_64-pc-windows-msvc",
+            "os": "windows",
+            "arch": "x86_64",
+            "sha256": "52c54ac9e4fe6f65891ca6da3fd866c01f31f771b9b0f6656cf11721dc20489c"
+          }
+        ]
+      }
     }
   ],
   "channels": {
     "beta": {
-      "releaseId": "sha256-7e20290ba31171f8368f6ff87b6ac4d506e4e9ea69a5b2a3ac0e878acd5c4284"
+      "releaseId": "sha256-4febfd0de7144ff327639e40f281d83aab12e5403a94683a281a8b9b366f22f9"
     },
     "stable": null
   }
