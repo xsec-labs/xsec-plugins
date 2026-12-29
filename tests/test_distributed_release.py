@@ -29,8 +29,8 @@ from reconcile_releases import check_version_against_published
 from validate_catalog import validate_catalog
 
 SAMPLE_SHA = "a" * 40
-FRONTEND_ID = "com.xsec.workspace.files"
-FRONTEND_REPO = "xsec-labs/xsec-plugin-files"
+FRONTEND_ID = "com.xsec.workspace.approvals"
+FRONTEND_REPO = "xsec-labs/xsec-plugin-approvals"
 GO_ID = "com.xsec.attack-path"
 GO_REPO = "xsec-labs/xsec-plugin-attack-path"
 
