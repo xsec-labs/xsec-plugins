@@ -141,6 +141,7 @@ class NativeSidecarRecipe:
     max_package_total_bytes: int = 128 * 1024 * 1024
     requires_packed_runtime: bool = False
     packed_runtime_kind: str | None = None
+    allows_legacy_packed_runtime_provenance: bool = False
     max_package_entries: int = 10_000
 
 
@@ -186,11 +187,8 @@ BINARY_ANALYSIS_RECIPE = NativeSidecarRecipe(
     archive_path=PurePosixPath("bin/binary-analysis-mcp"),
     servers=(NativeStdioServer("binary-analysis"),),
     targets=CURRENT_NATIVE_TARGETS,
-    max_package_file_bytes=MAX_BINARY_ENGINE_BYTES,
-    max_package_total_bytes=MAX_BINARY_ENGINE_BYTES,
-    requires_packed_runtime=True,
-    packed_runtime_kind="binary-engine",
-    max_package_entries=MAX_BINARY_ENGINE_FILES,
+    go_sidecar_package=PurePosixPath("sidecar/cmd/binary-analysis-mcp"),
+    allows_legacy_packed_runtime_provenance=True,
 )
 
 JWT_ANALYSIS_RECIPE = NativeSidecarRecipe(
@@ -759,8 +757,13 @@ def validate_provenance(recipe: NativeSidecarRecipe, value: object) -> dict[str,
         raise ValueError("native sidecar provenance must declare every allowlisted target exactly once")
     actual: dict[str, dict[str, object]] = {}
     for target in targets:
-        expected_fields = {"rustTarget", "os", "arch", "sha256"}
-        if recipe.requires_packed_runtime:
+        base_fields = {"rustTarget", "os", "arch", "sha256"}
+        has_runtime_digest = isinstance(target, dict) and "runtimeManifestSha256" in target
+        allow_runtime = recipe.requires_packed_runtime or (
+            recipe.allows_legacy_packed_runtime_provenance and has_runtime_digest
+        )
+        expected_fields = set(base_fields)
+        if allow_runtime:
             expected_fields.add("runtimeManifestSha256")
         if not isinstance(target, dict) or set(target) != expected_fields:
             raise ValueError("native sidecar provenance target has an invalid schema")
@@ -771,7 +774,7 @@ def validate_provenance(recipe: NativeSidecarRecipe, value: object) -> dict[str,
         if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise ValueError("native sidecar provenance target must have a lowercase SHA-256")
         runtime_digest = target.get("runtimeManifestSha256")
-        if recipe.requires_packed_runtime and (
+        if allow_runtime and (
             not isinstance(runtime_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", runtime_digest)
         ):
             raise ValueError("packed runtime manifest must have a lowercase SHA-256")
@@ -787,7 +790,7 @@ def validate_provenance(recipe: NativeSidecarRecipe, value: object) -> dict[str,
             "arch": expected.arch,
             "sha256": target["sha256"],
         }
-        if recipe.requires_packed_runtime:
+        if "runtimeManifestSha256" in target:
             normalized_target["runtimeManifestSha256"] = target["runtimeManifestSha256"]
         normalized_targets.append(normalized_target)
     normalized = {

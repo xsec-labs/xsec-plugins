@@ -55,7 +55,7 @@
         "authentication": "ON_INSTALL"
       },
       "category": "Security",
-      "displayNameEn": "Binary analysis",
+      "displayNameEn": "Reverse workbench",
       "status": "active"
     },
     {
