@@ -240,6 +240,16 @@ CODE_AUDIT_RECIPE = NativeSidecarRecipe(
     legacy_source_repositories=("xsec-labs/xSecDesktop",),
 )
 
+TRAFFIC_RECIPE = NativeSidecarRecipe(
+    plugin_id="com.xsec.workspace.traffic",
+    skill_id="traffic",
+    source_repository="xsec-labs/xsec-plugin-traffic",
+    archive_path=PurePosixPath("bin/traffic-mcp"),
+    servers=(NativeStdioServer("traffic"),),
+    targets=CURRENT_NATIVE_TARGETS,
+    go_sidecar_package=PurePosixPath("sidecar/cmd/traffic-mcp"),
+)
+
 RECIPES = {
     ATTACK_PATH_RECIPE.plugin_id: ATTACK_PATH_RECIPE,
     ASSET_DISCOVERY_RECIPE.plugin_id: ASSET_DISCOVERY_RECIPE,
@@ -248,6 +258,7 @@ RECIPES = {
     BROWSER_RECIPE.plugin_id: BROWSER_RECIPE,
     SYSTEM_TERMINAL_RECIPE.plugin_id: SYSTEM_TERMINAL_RECIPE,
     CODE_AUDIT_RECIPE.plugin_id: CODE_AUDIT_RECIPE,
+    TRAFFIC_RECIPE.plugin_id: TRAFFIC_RECIPE,
 }
 
 
