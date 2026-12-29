@@ -250,6 +250,16 @@ TRAFFIC_RECIPE = NativeSidecarRecipe(
     go_sidecar_package=PurePosixPath("sidecar/cmd/traffic-mcp"),
 )
 
+FILES_RECIPE = NativeSidecarRecipe(
+    plugin_id="com.xsec.workspace.files",
+    skill_id="files",
+    source_repository="xsec-labs/xsec-plugin-files",
+    archive_path=PurePosixPath("bin/files-mcp"),
+    servers=(NativeStdioServer("files"),),
+    targets=CURRENT_NATIVE_TARGETS,
+    go_sidecar_package=PurePosixPath("sidecar/cmd/files-mcp"),
+)
+
 RECIPES = {
     ATTACK_PATH_RECIPE.plugin_id: ATTACK_PATH_RECIPE,
     ASSET_DISCOVERY_RECIPE.plugin_id: ASSET_DISCOVERY_RECIPE,
@@ -259,6 +269,7 @@ RECIPES = {
     SYSTEM_TERMINAL_RECIPE.plugin_id: SYSTEM_TERMINAL_RECIPE,
     CODE_AUDIT_RECIPE.plugin_id: CODE_AUDIT_RECIPE,
     TRAFFIC_RECIPE.plugin_id: TRAFFIC_RECIPE,
+    FILES_RECIPE.plugin_id: FILES_RECIPE,
 }
 
 
