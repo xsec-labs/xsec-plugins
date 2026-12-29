@@ -97,11 +97,27 @@
           "sha256": "6e573ad95111a2247b57ee46ca039b17b4dbc5bf6966f2cfea2bb18c55691c33"
         }
       ]
+    },
+    {
+      "releaseId": "sha256-290d8a9af72e6527c1ea915023959e0fb863b9d496447be133c0914541dcb474",
+      "version": "2.3.2",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^2.3.0"
+      },
+      "artifacts": [
+        {
+          "os": "any",
+          "arch": "any",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.project-outcomes-v2.3.2/com.xsec.workspace.project-outcomes-2.3.2-sha256-e2871e3828c2c199.xsec-plugin",
+          "sha256": "e2871e3828c2c1993d3471ee3f6b2180eda69f46ca47ae659f7f1b12812bc080"
+        }
+      ]
     }
   ],
   "channels": {
     "beta": {
-      "releaseId": "sha256-e9a143a5d162bbcd48293abd9965ea6953f4e7131a506be3e5f1de57e6d11a57"
+      "releaseId": "sha256-290d8a9af72e6527c1ea915023959e0fb863b9d496447be133c0914541dcb474"
     },
     "stable": null
   }
