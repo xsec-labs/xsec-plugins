@@ -318,13 +318,24 @@ class DistributedReleaseTest(unittest.TestCase):
             self.assertEqual(entry["category"], "Project")
             self.assertEqual(entry["descriptionZh"], "浏览和预览项目目录里的文件。")
 
-            registry_path = center / REGISTRY_RELATIVE
-            original = registry_path.read_text(encoding="utf-8")
-            for field, value in (("descriptionZh", "改过的简介"), ("descriptionZh", " "), ("category", "Other")):
-                registry = json.loads(original)
-                registry["plugins"][0][field] = value
-                _write_json(registry_path, registry)
-                with self.assertRaises(ValueError, msg=f"{field}={value!r}"):
+            # 只改注册表：和市场索引对不上，拒绝。
+            registry_path, index_path = center / REGISTRY_RELATIVE, center / MARKETPLACE_INDEX_RELATIVE
+            registry = json.loads(registry_path.read_text(encoding="utf-8"))
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+            changed = json.loads(json.dumps(registry))
+            changed["plugins"][0]["descriptionZh"] = "改过的简介"
+            _write_json(registry_path, changed)
+            with self.assertRaises(ValueError):
+                validate_catalog(center)
+
+            # 两处一起改成同一个不允许的值：值本身要被拒绝。
+            for field, value in (("descriptionZh", " "), ("displayNameEn", " "), ("category", "Other")):
+                bad_registry, bad_index = json.loads(json.dumps(registry)), json.loads(json.dumps(index))
+                bad_registry["plugins"][0][field] = value
+                bad_index["plugins"][0][field] = value
+                _write_json(registry_path, bad_registry)
+                _write_json(index_path, bad_index)
+                with self.assertRaisesRegex(ValueError, field, msg=f"{field}={value!r}"):
                     validate_catalog(center)
 
 

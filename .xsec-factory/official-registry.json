@@ -198,7 +198,7 @@
       },
       "category": "Project",
       "displayNameEn": "Conversation tree",
-      "descriptionZh": "用树状图查看会话的消息和分支。",
+      "descriptionZh": "用树状图查看会话消息，并切换到任一分支。",
       "status": "active"
     },
     {
@@ -278,7 +278,7 @@
       },
       "category": "Tools",
       "displayNameEn": "Traffic capture",
-      "descriptionZh": "查看会话里抓到的请求和响应，支持筛选和看详情。",
+      "descriptionZh": "查看、筛选和重放会话里抓到的请求和响应。",
       "status": "active"
     }
   ]
