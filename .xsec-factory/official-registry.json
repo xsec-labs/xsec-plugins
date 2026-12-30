@@ -2,6 +2,25 @@
   "schemaVersion": 2,
   "plugins": [
     {
+      "pluginId": "com.xsec.artex",
+      "trustTier": "first-party",
+      "source": {
+        "repository": "xsec-labs/xsec-plugin-artex",
+        "path": ".",
+        "refs": {
+          "beta": "refs/heads/main",
+          "stable": "refs/heads/main"
+        }
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Security",
+      "displayNameEn": "ARTEX bridge",
+      "status": "active"
+    },
+    {
       "pluginId": "com.xsec.asset-discovery",
       "trustTier": "first-party",
       "source": {

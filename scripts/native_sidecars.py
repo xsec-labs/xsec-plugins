@@ -258,7 +258,18 @@ FILES_RECIPE = NativeSidecarRecipe(
     go_sidecar_package=PurePosixPath("sidecar/cmd/files-mcp"),
 )
 
+ARTEX_RECIPE = NativeSidecarRecipe(
+    plugin_id="com.xsec.artex",
+    skill_id="artex",
+    source_repository="xsec-labs/xsec-plugin-artex",
+    archive_path=PurePosixPath("bin/artex-mcp"),
+    servers=(NativeStdioServer("artex"),),
+    targets=CURRENT_NATIVE_TARGETS,
+    go_sidecar_package=PurePosixPath("sidecar/cmd/artex-mcp"),
+)
+
 RECIPES = {
+    ARTEX_RECIPE.plugin_id: ARTEX_RECIPE,
     ATTACK_PATH_RECIPE.plugin_id: ATTACK_PATH_RECIPE,
     ASSET_DISCOVERY_RECIPE.plugin_id: ASSET_DISCOVERY_RECIPE,
     BINARY_ANALYSIS_RECIPE.plugin_id: BINARY_ANALYSIS_RECIPE,

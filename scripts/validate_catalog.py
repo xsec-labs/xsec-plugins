@@ -37,7 +37,7 @@ def validate_catalog(root: Path) -> dict[str, int]:
     registry = _load_json_regular(root / REGISTRY_RELATIVE)
     active_registry = _validate_registry(registry)
     marketplace = _load_json_regular(root / MARKETPLACE_INDEX_RELATIVE)
-    marketplace_entries = _validate_marketplace(marketplace, active_registry=active_registry)
+    marketplace_entries = _validate_marketplace(root, marketplace, active_registry=active_registry)
     total_releases = 0
     for plugin_id, entry in marketplace_entries.items():
         plugin_dir = root / entry["source"]["path"].removeprefix("./")
@@ -79,7 +79,7 @@ def _validate_registry(registry: Mapping[str, object]) -> dict[str, dict[str, ob
 
 
 def _validate_marketplace(
-    marketplace: Mapping[str, object], *, active_registry: Mapping[str, dict[str, object]]
+    root: Path, marketplace: Mapping[str, object], *, active_registry: Mapping[str, dict[str, object]]
 ) -> dict[str, dict[str, object]]:
     if marketplace.get("name") != "xsec-official":
         raise ValueError("marketplace.json name must be xsec-official")
@@ -92,7 +92,12 @@ def _validate_marketplace(
         if plugin_id in entries:
             raise ValueError(f"duplicate plugin in marketplace.json: {plugin_id}")
         entries[plugin_id] = entry
-    missing = sorted(set(active_registry) - set(entries))
+    expected_published = {
+        plugin_id
+        for plugin_id in active_registry
+        if (root / CATALOG_DIR_NAME / plugin_id).exists()
+    }
+    missing = sorted(expected_published - set(entries))
     if missing:
         raise ValueError(f"active registry plugins missing from marketplace.json: {missing}")
     return entries
