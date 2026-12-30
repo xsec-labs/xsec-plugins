@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "com.xsec.workspace.project-outcomes",
-  "version": "2.3.2",
+  "version": "2.3.3",
   "description": "XSEC project-outcome workspace tools",
   "author": {
     "name": "XSEC"
@@ -16,7 +16,7 @@
         "zh-CN": "项目成果"
       },
       "publisher": "XSEC",
-      "icon": "./assets/icon.png",
+      "icon": "file-text",
       "engines": {
         "xsec": ">=0.1.0",
         "pluginApi": "^2.3.0"
@@ -67,7 +67,7 @@
         "workspaceTools": {
           "project-outcomes": {
             "title": "项目成果",
-            "icon": "./assets/icon.png",
+            "icon": "file-text",
             "scope": "project",
             "launchable": true,
             "policy": "singleton",
