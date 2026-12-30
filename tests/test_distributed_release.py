@@ -132,8 +132,9 @@ def _create_center_repo(root: Path) -> Path:
                     "trustTier": "first-party",
                     "source": {"repository": FRONTEND_REPO, "path": ".", "refs": {"beta": "refs/heads/main", "stable": "refs/heads/main"}},
                     "policy": {"installation": "INSTALLED_BY_DEFAULT", "authentication": "ON_INSTALL"},
-                    "category": "Security",
+                    "category": "Project",
                     "displayNameEn": "Project files",
+                    "descriptionZh": "浏览和预览项目目录里的文件。",
                     "status": "active",
                 },
                 {
@@ -143,6 +144,7 @@ def _create_center_repo(root: Path) -> Path:
                     "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
                     "category": "Security",
                     "displayNameEn": "Attack path",
+                    "descriptionZh": "把目标、线索和漏洞连成路径图。",
                     "status": "active",
                 },
             ],
@@ -297,6 +299,33 @@ class DistributedReleaseTest(unittest.TestCase):
             (center / CATALOG_DIR_NAME / GO_ID).mkdir(parents=True, exist_ok=True)
             with self.assertRaises(ValueError):
                 validate_catalog(center)
+
+    def test_listing_comes_from_the_registry_and_is_required(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            center = _create_center_repo(root)
+            fe_src = _create_frontend_source(root, version="2.2.0")
+            fe_bundle = root / "fe-bundle"
+            package_plugin(
+                fe_src, fe_bundle, plugin_id=FRONTEND_ID, source_repo=FRONTEND_REPO,
+                source_sha=SAMPLE_SHA, tag="v2.2.0", sidecars={}, runtimes={},
+            )
+            ingest_release(
+                center, plugin_id=FRONTEND_ID, manifest_path=fe_bundle / "release-manifest.json",
+                artifacts_dir=fe_bundle, expected_source_sha=SAMPLE_SHA,
+            )
+            entry = json.loads((center / MARKETPLACE_INDEX_RELATIVE).read_text(encoding="utf-8"))["plugins"][0]
+            self.assertEqual(entry["category"], "Project")
+            self.assertEqual(entry["descriptionZh"], "浏览和预览项目目录里的文件。")
+
+            registry_path = center / REGISTRY_RELATIVE
+            original = registry_path.read_text(encoding="utf-8")
+            for field, value in (("descriptionZh", "改过的简介"), ("descriptionZh", " "), ("category", "Other")):
+                registry = json.loads(original)
+                registry["plugins"][0][field] = value
+                _write_json(registry_path, registry)
+                with self.assertRaises(ValueError, msg=f"{field}={value!r}"):
+                    validate_catalog(center)
 
 
 if __name__ == "__main__":
