@@ -172,6 +172,19 @@
       },
       "category": "Security",
       "displayNameEn": "Code audit"
+    },
+    {
+      "name": "com.xsec.artex",
+      "source": {
+        "source": "local",
+        "path": "./catalog/com.xsec.artex"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Security",
+      "displayNameEn": "ARTEX bridge"
     }
   ]
 }

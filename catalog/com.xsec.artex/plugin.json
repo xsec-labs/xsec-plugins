@@ -1,0 +1,185 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "com.xsec.artex",
+  "version": "0.1.0",
+  "description": "XSEC and ARTEX autonomous pentest bridge: MCP tools, read-only observability UI, main-session messaging, finding retest trigger, and evidence-backed xSec reporting",
+  "author": {
+    "name": "XSEC"
+  },
+  "license": "MIT",
+  "extensions": {
+    "com.xsec.desktop": {
+      "schemaVersion": 3,
+      "displayName": "ARTEX 协同",
+      "displayNameI18n": {
+        "en": "ARTEX Bridge",
+        "zh-CN": "ARTEX 协同"
+      },
+      "publisher": "XSEC",
+      "icon": "target",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^2.0.0"
+      },
+      "entrypoints": {
+        "frontend": "./com.xsec.desktop/frontend/index.js"
+      },
+      "activationEvents": [
+        "onWorkspaceTool:artex",
+        "onSettingsPage:settings",
+        "onAgentTool:artex-task-create"
+      ],
+      "permissions": {
+        "workspace.project.read": {
+          "reason": "读取当前项目与 ARTEX 任务的关联关系"
+        },
+        "workspace.project.write": {
+          "reason": "维护当前项目与 ARTEX 任务的绑定并在核验后写入项目证据"
+        },
+        "workspace.session.read": {
+          "reason": "关联当前项目会话与 ARTEX 协同面板"
+        },
+        "workspace.composer.write": {
+          "reason": "一键将 ARTEX 任务、漏洞发现与原始流量引用插入 xSec 会话输入框"
+        },
+        "workspace.tool.open": {
+          "reason": "在会话中打开 ARTEX 协同工作台"
+        },
+        "workspace.panel.maximize": {
+          "reason": "支持 ARTEX 全景视图进入或退出全屏专注模式"
+        },
+        "network.request": {
+          "reason": "由本地 MCP Sidecar 访问已配置的 ARTEX REST API"
+        },
+        "pluginData.read": {
+          "reason": "读取 ARTEX 服务地址、回环安全开关与请求超时配置"
+        },
+        "pluginData.write": {
+          "reason": "保存 ARTEX 插件设置及本地项目任务绑定关系"
+        },
+        "secrets.own.read": {
+          "reason": "查询 ARTEX 凭据槽状态并将凭据安全注入 artex MCP Sidecar"
+        },
+        "secrets.own.write": {
+          "reason": "在系统密钥库中保存或清除 ARTEX 管理员密码与 Bearer Token"
+        },
+        "mcp.servers.register": {
+          "reason": "注册 ARTEX stdio MCP 服务"
+        },
+        "native.execute": {
+          "reason": "运行经校验的三平台 Go artex-mcp 原生 Sidecar"
+        }
+      },
+      "credentialSlots": {
+        "artex-admin-password": {
+          "mcpServer": "artex",
+          "inject": {
+            "kind": "environment",
+            "name": "XSEC_ARTEX_ADMIN_PASSWORD"
+          }
+        },
+        "artex-bearer-token": {
+          "mcpServer": "artex",
+          "inject": {
+            "kind": "environment",
+            "name": "XSEC_ARTEX_BEARER_TOKEN"
+          }
+        }
+      },
+      "frontendApi": {
+        "version": 2,
+        "module": "single-esm",
+        "methods": {
+          "host.config.get": { "capability": "pluginData.read", "binding": "plugin" },
+          "host.config.getMany": { "capability": "pluginData.read", "binding": "plugin" },
+          "host.config.set": { "capability": "pluginData.write", "binding": "plugin" },
+          "host.config.delete": { "capability": "pluginData.write", "binding": "plugin" },
+          "host.secrets.status": { "capability": "secrets.own.read", "binding": "plugin" },
+          "host.secrets.set": { "capability": "secrets.own.write", "binding": "plugin" },
+          "host.secrets.delete": { "capability": "secrets.own.write", "binding": "plugin" },
+          "host.workspace.composer.insert": { "capability": "workspace.composer.write", "binding": "session" },
+          "host.workspace.panel.maximize": { "capability": "workspace.panel.maximize", "binding": "session" },
+          "host.workspace.tool.open": { "capability": "workspace.tool.open", "binding": "session" },
+          "xsec.artex.diagnostics": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_diagnostics" },
+          "xsec.artex.project-tasks.list": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_project_tasks_list" },
+          "xsec.artex.project-tasks.bind": { "capability": "workspace.project.write", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_project_tasks_bind" },
+          "xsec.artex.tasks.list": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_tasks_list" },
+          "xsec.artex.tasks.create": { "capability": "network.request", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_task_create" },
+          "xsec.artex.tasks.overview": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_task_overview" },
+          "xsec.artex.tasks.sessions.list": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_task_sessions_list" },
+          "xsec.artex.tasks.sessions.messages": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_task_session_messages" },
+          "xsec.artex.tasks.main-message.send": { "capability": "network.request", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_task_main_message_send" },
+          "xsec.artex.tasks.exploration-graph": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_task_exploration_graph" },
+          "xsec.artex.tasks.broadcast.list": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_task_broadcast_list" },
+          "xsec.artex.findings.list": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_findings_list" },
+          "xsec.artex.findings.detail": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_finding_detail" },
+          "xsec.artex.retests.list": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_retests_list" },
+          "xsec.artex.retests.trigger": { "capability": "network.request", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_finding_retest_trigger" },
+          "xsec.artex.assets.list": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_assets_list" },
+          "xsec.artex.tasks.coverage-graph": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_task_coverage_graph" },
+          "xsec.artex.intercept.list": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_intercept_list" },
+          "xsec.artex.intercept.detail": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_intercept_detail" },
+          "xsec.artex.conversations.list": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_conversations_list" },
+          "xsec.artex.conversations.messages": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_conversation_messages" },
+          "xsec.artex.conversations.send": { "capability": "network.request", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_conversation_send" },
+          "xsec.artex.traffic.list": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_traffic_list" },
+          "xsec.artex.traffic.detail": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_traffic_detail" },
+          "xsec.artex.tasks.report-bundle": { "capability": "workspace.project.read", "binding": "context", "mcpServer": "artex", "mcpTool": "artex_task_report_bundle" }
+        }
+      },
+      "contributes": {
+        "workspaceTools": {
+          "artex": {
+            "title": "ARTEX 协同",
+            "icon": "target",
+            "scope": "project",
+            "launchable": true,
+            "policy": "singleton",
+            "surface": "standard",
+            "retain": "active",
+            "preferredSideWidth": 780,
+            "preferredBottomHeight": 480,
+            "defaultDock": "side",
+            "surfaces": ["interactive-dock", "batch-observe"]
+          }
+        },
+        "settingsPages": {
+          "settings": {
+            "title": "ARTEX 协同",
+            "group": "plugins",
+            "page": "settings",
+            "icon": "settings",
+            "order": 130
+          }
+        },
+        "agentTools": {
+          "artex-diagnostics": { "mcpServer": "artex", "mcpTool": "artex_diagnostics", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-project-tasks-list": { "mcpServer": "artex", "mcpTool": "artex_project_tasks_list", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-project-tasks-bind": { "mcpServer": "artex", "mcpTool": "artex_project_tasks_bind", "workspaceToolId": "artex", "permission": "workspace.project.write" },
+          "artex-tasks-list": { "mcpServer": "artex", "mcpTool": "artex_tasks_list", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-task-create": { "mcpServer": "artex", "mcpTool": "artex_task_create", "workspaceToolId": "artex", "permission": "network.request" },
+          "artex-task-overview": { "mcpServer": "artex", "mcpTool": "artex_task_overview", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-task-sessions-list": { "mcpServer": "artex", "mcpTool": "artex_task_sessions_list", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-task-session-messages": { "mcpServer": "artex", "mcpTool": "artex_task_session_messages", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-task-main-message-send": { "mcpServer": "artex", "mcpTool": "artex_task_main_message_send", "workspaceToolId": "artex", "permission": "network.request" },
+          "artex-task-exploration-graph": { "mcpServer": "artex", "mcpTool": "artex_task_exploration_graph", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-task-broadcast-list": { "mcpServer": "artex", "mcpTool": "artex_task_broadcast_list", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-findings-list": { "mcpServer": "artex", "mcpTool": "artex_findings_list", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-finding-detail": { "mcpServer": "artex", "mcpTool": "artex_finding_detail", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-retests-list": { "mcpServer": "artex", "mcpTool": "artex_retests_list", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-finding-retest-trigger": { "mcpServer": "artex", "mcpTool": "artex_finding_retest_trigger", "workspaceToolId": "artex", "permission": "network.request" },
+          "artex-assets-list": { "mcpServer": "artex", "mcpTool": "artex_assets_list", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-task-coverage-graph": { "mcpServer": "artex", "mcpTool": "artex_task_coverage_graph", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-intercept-list": { "mcpServer": "artex", "mcpTool": "artex_intercept_list", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-intercept-detail": { "mcpServer": "artex", "mcpTool": "artex_intercept_detail", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-conversations-list": { "mcpServer": "artex", "mcpTool": "artex_conversations_list", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-conversation-messages": { "mcpServer": "artex", "mcpTool": "artex_conversation_messages", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-conversation-send": { "mcpServer": "artex", "mcpTool": "artex_conversation_send", "workspaceToolId": "artex", "permission": "network.request" },
+          "artex-traffic-list": { "mcpServer": "artex", "mcpTool": "artex_traffic_list", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-traffic-detail": { "mcpServer": "artex", "mcpTool": "artex_traffic_detail", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] },
+          "artex-task-report-bundle": { "mcpServer": "artex", "mcpTool": "artex_task_report_bundle", "workspaceToolId": "artex", "permission": "workspace.project.read", "roles": ["parent", "sub"] }
+        }
+      }
+    }
+  }
+}
