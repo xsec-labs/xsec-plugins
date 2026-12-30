@@ -18,6 +18,7 @@
       },
       "category": "Security",
       "displayNameEn": "ARTEX bridge",
+      "descriptionZh": "对接 ARTEX 自动化渗透平台：创建任务、查看过程、触发漏洞复测。",
       "status": "active"
     },
     {
@@ -37,6 +38,7 @@
       },
       "category": "Security",
       "displayNameEn": "Asset discovery",
+      "descriptionZh": "从 FOFA、Hunter 等数据源收集资产，整理去重后导入项目。",
       "status": "active"
     },
     {
@@ -56,6 +58,7 @@
       },
       "category": "Security",
       "displayNameEn": "Attack path",
+      "descriptionZh": "把目标、线索和漏洞连成路径图，Agent 可以直接更新。",
       "status": "active"
     },
     {
@@ -75,6 +78,7 @@
       },
       "category": "Security",
       "displayNameEn": "Reverse workbench",
+      "descriptionZh": "Agent 在这里做二进制静态分析，面板展示每一步过程和结果。",
       "status": "active"
     },
     {
@@ -94,6 +98,7 @@
       },
       "category": "Security",
       "displayNameEn": "Code audit",
+      "descriptionZh": "源码安全审计工作区，以及给 Agent 用的审计工具。",
       "status": "active"
     },
     {
@@ -113,6 +118,7 @@
       },
       "category": "Security",
       "displayNameEn": "JWT analysis",
+      "descriptionZh": "解析项目里的 JWT，检查弱密钥，在授权范围内验证已知漏洞。",
       "status": "active"
     },
     {
@@ -130,8 +136,9 @@
         "installation": "INSTALLED_BY_DEFAULT",
         "authentication": "ON_INSTALL"
       },
-      "category": "Security",
+      "category": "Tools",
       "displayNameEn": "System terminal",
+      "descriptionZh": "跟随会话的系统终端，可以同时开多个。",
       "status": "active"
     },
     {
@@ -149,8 +156,9 @@
         "installation": "INSTALLED_BY_DEFAULT",
         "authentication": "ON_INSTALL"
       },
-      "category": "Security",
+      "category": "Project",
       "displayNameEn": "Approvals",
+      "descriptionZh": "查看会话里的审批请求和处理结果。",
       "status": "active"
     },
     {
@@ -168,8 +176,9 @@
         "installation": "INSTALLED_BY_DEFAULT",
         "authentication": "ON_INSTALL"
       },
-      "category": "Security",
+      "category": "Tools",
       "displayNameEn": "Browser sessions",
+      "descriptionZh": "会话内的受控浏览器，可以看到 Agent 操作的页面。",
       "status": "active"
     },
     {
@@ -187,8 +196,9 @@
         "installation": "INSTALLED_BY_DEFAULT",
         "authentication": "ON_INSTALL"
       },
-      "category": "Security",
+      "category": "Project",
       "displayNameEn": "Conversation tree",
+      "descriptionZh": "用树状图查看会话消息，并切换到任一分支。",
       "status": "active"
     },
     {
@@ -206,8 +216,9 @@
         "installation": "INSTALLED_BY_DEFAULT",
         "authentication": "ON_INSTALL"
       },
-      "category": "Security",
+      "category": "Project",
       "displayNameEn": "Project files",
+      "descriptionZh": "浏览和预览项目目录里的文件。",
       "status": "active"
     },
     {
@@ -225,8 +236,9 @@
         "installation": "INSTALLED_BY_DEFAULT",
         "authentication": "ON_INSTALL"
       },
-      "category": "Security",
+      "category": "Project",
       "displayNameEn": "Project outcomes",
+      "descriptionZh": "集中查看项目里的漏洞、报告和其他产出。",
       "status": "active"
     },
     {
@@ -244,8 +256,9 @@
         "installation": "INSTALLED_BY_DEFAULT",
         "authentication": "ON_INSTALL"
       },
-      "category": "Security",
+      "category": "Project",
       "displayNameEn": "Sub-agent",
+      "descriptionZh": "查看子 Agent 的分工、进度和日志。",
       "status": "active"
     },
     {
@@ -263,8 +276,9 @@
         "installation": "INSTALLED_BY_DEFAULT",
         "authentication": "ON_INSTALL"
       },
-      "category": "Security",
+      "category": "Tools",
       "displayNameEn": "Traffic capture",
+      "descriptionZh": "查看、筛选和重放会话里抓到的请求和响应。",
       "status": "active"
     }
   ]

@@ -18,9 +18,15 @@ Factory 保存审查后的源码注册、生成快照、不可变制品与来源
   },
   "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
   "category": "Security",
+  "displayNameEn": "Example plugin",
+  "descriptionZh": "用一句中文说明插件能做什么。",
   "status": "active"
 }
 ```
+
+`category`、`displayNameEn` 和 `descriptionZh` 是 Desktop 插件卡片上的分类、英文名和中文简介，
+收录版本时原样写进 `.agents/plugins/marketplace.json`；要改就改注册表，不要只改市场索引。
+`category` 只能取 `Security`（安全测试）、`Tools`（操作工具）、`Project`（项目与会话）。
 
 `first-party` 的 ID/仓库映射使用实现中的封闭 allowlist。`external` 使用独立命名空间、
 `AVAILABLE` 安装策略，不能占用 `com.xsec.*` 或 Host 保留 identity。安装策略以当前

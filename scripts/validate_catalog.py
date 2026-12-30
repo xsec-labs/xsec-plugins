@@ -29,6 +29,10 @@ from native_sidecars import RECIPES, targets_for_provenance_version, validate_pr
 
 ALLOWED_INSTALL_POLICIES = frozenset({"INSTALLED_BY_DEFAULT", "AVAILABLE"})
 ALLOWED_AUTH_POLICIES = frozenset({"ON_INSTALL", "ON_USE"})
+# Desktop shows these as 安全测试, 操作工具 and 项目与会话; any other value lands in 其他.
+ALLOWED_CATEGORIES = frozenset({"Security", "Tools", "Project"})
+# Copied from the registry entry into marketplace.json by ingest_release.py.
+LISTING_FIELDS = ("category", "displayNameEn", "descriptionZh")
 
 
 def validate_catalog(root: Path) -> dict[str, int]:
@@ -74,8 +78,18 @@ def _validate_registry(registry: Mapping[str, object]) -> dict[str, dict[str, ob
         if not isinstance(repo, str) or not REPO_PATTERN.fullmatch(repo):
             raise ValueError(f"invalid source repository for {plugin_id}: {repo!r}")
         if entry.get("status") == "active":
+            _validate_listing(entry, plugin_id=plugin_id)
             active[plugin_id] = entry
     return active
+
+
+def _validate_listing(entry: Mapping[str, object], *, plugin_id: str) -> None:
+    if entry.get("category") not in ALLOWED_CATEGORIES:
+        raise ValueError(f"category for {plugin_id} must be one of {sorted(ALLOWED_CATEGORIES)}")
+    for field in ("displayNameEn", "descriptionZh"):
+        value = entry.get(field)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"official-registry.json {field} is missing for {plugin_id}")
 
 
 def _validate_marketplace(
@@ -123,7 +137,7 @@ def _validate_marketplace_entry(
         or policy != reg.get("policy")
     ):
         raise ValueError(f"marketplace.json policy mismatch for {plugin_id}")
-    if entry.get("category") != reg.get("category") or entry.get("displayNameEn") != reg.get("displayNameEn"):
+    if any(entry.get(field) != reg.get(field) for field in LISTING_FIELDS):
         raise ValueError(f"marketplace.json metadata mismatch for {plugin_id}")
     return plugin_id
 

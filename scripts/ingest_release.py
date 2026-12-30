@@ -250,6 +250,7 @@ def _sync_marketplace_entry(root: Path, *, registry_entry: Mapping[str, object])
         "policy": registry_entry["policy"],
         "category": registry_entry["category"],
         "displayNameEn": registry_entry["displayNameEn"],
+        "descriptionZh": registry_entry["descriptionZh"],
     }
     plugins = list(marketplace.get("plugins", []))
     replaced = False

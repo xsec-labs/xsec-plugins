@@ -39,6 +39,8 @@ users still confirm the plugin's permissions when they install it.
      },
      "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
      "category": "Security",
+     "displayNameEn": "Example plugin",
+     "descriptionZh": "用一句中文说明插件能做什么。",
      "status": "active"
    }
    ```
