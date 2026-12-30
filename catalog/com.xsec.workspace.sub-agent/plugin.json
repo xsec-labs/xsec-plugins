@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "com.xsec.workspace.sub-agent",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "description": "XSEC sub-agent workspace tools",
   "author": {
     "name": "XSEC"
@@ -16,7 +16,7 @@
         "zh-CN": "子 Agent"
       },
       "publisher": "XSEC",
-      "icon": "./assets/icon.png",
+      "icon": "bot",
       "engines": {
         "xsec": ">=0.1.0",
         "pluginApi": "^2.3.0"
@@ -55,7 +55,7 @@
         "workspaceTools": {
           "sub-agent": {
             "title": "子 Agent",
-            "icon": "./assets/icon.png",
+            "icon": "bot",
             "scope": "session",
             "launchable": false,
             "policy": "singleton",
@@ -70,7 +70,7 @@
           },
           "subagent-detail": {
             "title": "子 Agent 详情",
-            "icon": "./assets/icon.png",
+            "icon": "bot",
             "scope": "entity",
             "launchable": false,
             "policy": "entity-singleton",
