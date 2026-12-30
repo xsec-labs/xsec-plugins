@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "com.xsec.artex",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "XSEC and ARTEX autonomous pentest bridge: MCP tools, read-only observability UI, main-session messaging, finding retest trigger, and evidence-backed xSec reporting",
   "author": {
     "name": "XSEC"
