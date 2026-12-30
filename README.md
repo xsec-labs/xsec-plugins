@@ -101,8 +101,27 @@ Optional Host acceptance is recorded separately from publication.
 - [Optional Desktop Smoke](docs/desktop-remote-marketplace-smoke-contract.md): scope and reporting.
 - [Custom Factory template](docs/marketplace-factory-template.md): separately versioned template and its compatibility constraints.
 
+## Calling the Desktop Host from a Go sidecar
+
+`sdk/go/hostsdk` is the client for the Host's loopback RPC route. It only needs the Go standard library:
+
+```sh
+go get github.com/xsec-labs/xsec-plugins/sdk/go/hostsdk@main
+```
+
+```go
+endpoint, ok := hostsdk.EndpointFromEnv() // ok is false outside Desktop
+client, err := hostsdk.New(endpoint, 30*time.Second)
+handle := hostsdk.Handle(request.Params.Meta)          // the credential of this tools/call
+who, err := client.ResolveContext(ctx, handle, tool)   // project, session, role of the caller
+err = client.Call(ctx, handle, "host.config.get", map[string]any{"key": "limits"}, &out)
+```
+
+Import it instead of copying the client into a plugin.
+
 ## Repository layout
 
+- `sdk/go/hostsdk/`: Host RPC client for plugin sidecars, a Go module of its own.
 - `.xsec-factory/official-registry.json`: reviewed source allowlist.
 - `plugins/<id>/`: independent source checkouts for local development.
 - `.xsec-factory/snapshots/<id>/`: generated package snapshots and release indexes.

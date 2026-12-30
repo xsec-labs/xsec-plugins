@@ -28,3 +28,12 @@ jobs:
 
       - name: Run marketplace unit tests
         run: python -m unittest discover -s tests -p "test_*.py" -v
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sdk/go/hostsdk/go.mod
+          cache: false
+
+      - name: Vet and test the Go sidecar SDK
+        working-directory: sdk/go/hostsdk
+        run: go vet ./... && go test ./...
