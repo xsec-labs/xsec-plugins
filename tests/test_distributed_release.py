@@ -276,6 +276,28 @@ class DistributedReleaseTest(unittest.TestCase):
         )
         self.assertEqual(rel_a, rel_b)
 
+    def test_newly_registered_active_plugin_without_catalog_passes_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            center = _create_center_repo(root)
+            fe_src = _create_frontend_source(root, version="2.2.0")
+            fe_bundle = root / "fe-bundle"
+            package_plugin(
+                fe_src, fe_bundle, plugin_id=FRONTEND_ID, source_repo=FRONTEND_REPO,
+                source_sha=SAMPLE_SHA, tag="v2.2.0", sidecars={}, runtimes={},
+            )
+            ingest_release(
+                center, plugin_id=FRONTEND_ID, manifest_path=fe_bundle / "release-manifest.json",
+                artifacts_dir=fe_bundle, expected_source_sha=SAMPLE_SHA,
+            )
+            # GO_ID is active in official-registry.json but not yet released into catalog/.
+            summary = validate_catalog(center)
+            self.assertEqual(summary, {"plugins": 1, "releases": 1})
+            # Once catalog/<GO_ID> exists, omitting it from marketplace.json must fail closed.
+            (center / CATALOG_DIR_NAME / GO_ID).mkdir(parents=True, exist_ok=True)
+            with self.assertRaises(ValueError):
+                validate_catalog(center)
+
 
 if __name__ == "__main__":
     unittest.main()
