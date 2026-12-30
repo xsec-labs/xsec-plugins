@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -113,5 +114,20 @@ func TestNewAcceptsOnlyTheHostsRoute(t *testing.T) {
 		if _, err := New(endpoint, time.Second); err == nil {
 			t.Errorf("accepted %q", endpoint)
 		}
+	}
+}
+
+func TestCallGivesUpWhenTheHostDoesNotAnswer(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(release) })
+	client, err := New(server.URL+rpcPath, 50*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var netErr net.Error
+	if err := client.Call(t.Context(), "h1", "host.config.get", nil, nil); !errors.As(err, &netErr) || !netErr.Timeout() {
+		t.Fatalf("err = %v, want a timeout", err)
 	}
 }
