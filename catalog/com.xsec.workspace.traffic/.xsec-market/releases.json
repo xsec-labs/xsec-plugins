@@ -246,11 +246,66 @@
           }
         ]
       }
+    },
+    {
+      "releaseId": "sha256-728826a7fd1be42ff24679b150a599ddafa929ee64903dbfc608f7a9a94dd5b3",
+      "version": "2.5.0",
+      "engines": {
+        "xsec": ">=0.1.0",
+        "pluginApi": "^2.6.0"
+      },
+      "artifacts": [
+        {
+          "os": "macos",
+          "arch": "aarch64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.traffic-v2.5.0/com.xsec.workspace.traffic-2.5.0-sha256-855609f8e5fde824-macos-aarch64.xsec-plugin",
+          "sha256": "855609f8e5fde8243e825e81ed9da40845cd4384e95ce696fecb1e685840754f"
+        },
+        {
+          "os": "linux",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.traffic-v2.5.0/com.xsec.workspace.traffic-2.5.0-sha256-e7927fb04a8d0747-linux-x86_64.xsec-plugin",
+          "sha256": "e7927fb04a8d07473cd3ca76788cae122c48094c75ad6ab279a547d619622a7a"
+        },
+        {
+          "os": "windows",
+          "arch": "x86_64",
+          "url": "https://github.com/xsec-labs/xsec-plugins/releases/download/com.xsec.workspace.traffic-v2.5.0/com.xsec.workspace.traffic-2.5.0-sha256-d16c2234d3e36087-windows-x86_64.xsec-plugin",
+          "sha256": "d16c2234d3e3608762bd48b2499cbf8eed47ccc83d7130ee31bc74720ed94ca1"
+        }
+      ],
+      "nativeSidecarProvenance": {
+        "source": {
+          "repository": "xsec-labs/xsec-plugin-traffic",
+          "revision": "b171919bf7000659afad444f3d9e1ce87e2364dd"
+        },
+        "targetMatrixVersion": 3,
+        "targets": [
+          {
+            "rustTarget": "aarch64-apple-darwin",
+            "os": "macos",
+            "arch": "aarch64",
+            "sha256": "7195d7dede6b1da1063808598e5f8ca5dbd44b0b6a24f6dceddb891f5f372191"
+          },
+          {
+            "rustTarget": "x86_64-unknown-linux-gnu",
+            "os": "linux",
+            "arch": "x86_64",
+            "sha256": "4cfcacc5ed7c10cd1f82b4dc2575e342697d6a8dc2935508bb8af81d55595c4c"
+          },
+          {
+            "rustTarget": "x86_64-pc-windows-msvc",
+            "os": "windows",
+            "arch": "x86_64",
+            "sha256": "4dc018202e3bc90646445489802dd9f8d1ad12cf9fe4f6083f117c8dfa4d5639"
+          }
+        ]
+      }
     }
   ],
   "channels": {
     "beta": {
-      "releaseId": "sha256-489a380d888327b67444a5e27fdb3c58cfb70f95b56312be183c8eeafb4afd64"
+      "releaseId": "sha256-728826a7fd1be42ff24679b150a599ddafa929ee64903dbfc608f7a9a94dd5b3"
     },
     "stable": null
   }
